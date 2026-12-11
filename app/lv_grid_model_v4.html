@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NL LV Grid &amp; V2G/V2H Flexibility Model (v4)</title>
+<style>
+:root {
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --primary: #0f4c81;
+  --primary-soft: #e0f2fe;
+  --accent: #0d9488;
+  --accent-soft: #ccfbf1;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+  --warn: #d97706;
+  --warn-soft: #fef3c7;
+  --ok: #16a34a;
+  --ok-soft: #dcfce7;
+  --radius: 10px;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  margin: 0;
+  color: var(--ink);
+  background: var(--bg);
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  background: linear-gradient(135deg, #0b2545 0%, #0f4c81 65%, #136f63 100%);
+  color: #fff;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  flex: none;
+  z-index: 10;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-badge {
+  width: 34px; height: 34px; border-radius: 8px;
+  background: rgba(255,255,255,0.16);
+  display: grid; place-items: center; font-weight: 700; font-size: 14px;
+  border: 1px solid rgba(255,255,255,0.22);
+}
+header h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+header .sub { font-size: 11.5px; color: rgba(255,255,255,0.78); margin-top: 1px; }
+.header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pill {
+  background: rgba(255,255,255,0.14);
+  border: 1px solid rgba(255,255,255,0.22);
+  padding: 4px 10px; border-radius: 999px; font-size: 11.5px; color: #fff;
+  white-space: nowrap;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn:hover { background: var(--surface-2); border-color: #94a3b8; }
+.btn-primary { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.3); }
+.btn-primary:hover { background: rgba(255,255,255,0.26); border-color: rgba(255,255,255,0.5); }
+
+.layout { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+#side {
+  width: 350px; flex: none; background: var(--surface);
+  border-right: 1px solid var(--border); overflow-y: auto; padding: 12px;
+}
+#mainc { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 20px 28px; }
+
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+details.sec {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  margin-bottom: 10px; background: var(--surface); overflow: hidden;
+}
+details.sec.flex-sec { border-color: #99f6e4; }
+details.sec.flex-sec summary { background: #f0fdfa; color: #115e59; }
+details.sec summary {
+  list-style: none; padding: 9px 12px; font-weight: 650; font-size: 12.5px;
+  background: var(--surface-2); cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between;
+  user-select: none; border-bottom: 1px solid transparent;
+}
+details.sec[open] summary { border-bottom-color: var(--border); }
+details.sec summary::after { content: '\25B8'; font-size: 11px; color: var(--muted); transition: transform 0.15s; }
+details.sec[open] summary::after { transform: rotate(90deg); }
+.sec-body { padding: 10px 12px; }
+
+.drop {
+  display: flex; align-items: center; gap: 10px;
+  border: 1.5px dashed var(--border-strong); border-radius: 8px;
+  padding: 8px 10px; margin-bottom: 7px; cursor: pointer;
+  background: var(--surface-2); transition: all 0.15s ease;
+}
+.drop:hover { border-color: var(--primary); background: #f0f9ff; }
+.drop.ok { border-style: solid; border-color: #86efac; background: #f0fdf4; }
+.drop .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #cbd5e1; }
+.drop.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
+.drop-title { font-weight: 600; font-size: 12px; color: var(--ink); }
+.drop-sub { font-size: 11px; color: var(--muted); display: block; margin-top: 1px; word-break: break-word; }
+
+.ctrl { margin-bottom: 8px; }
+.ctrl:last-child { margin-bottom: 0; }
+.ctrl-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; font-size: 12px; }
+.ctrl-head label { color: #334155; font-weight: 500; }
+.val-badge {
+  font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 650;
+  color: var(--primary); background: var(--primary-soft); padding: 1px 6px; border-radius: 5px;
+}
+.flex-sec .val-badge { color: #0f766e; background: var(--accent-soft); }
+input[type=range] { width: 100%; height: 5px; border-radius: 999px; accent-color: var(--primary); cursor: pointer; margin: 2px 0; }
+.flex-sec input[type=range] { accent-color: var(--accent); }
+.row-ctrl { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-size: 12px; }
+.row-ctrl label { color: #334155; font-weight: 500; }
+select, input[type=number], input[type=text] {
+  border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 8px;
+  font-size: 12px; background: #fff; color: var(--ink);
+}
+select:focus, input:focus { outline: 2px solid rgba(15,76,129,0.2); border-color: var(--primary); }
+.hint { font-size: 11px; color: var(--muted); display: block; margin-top: 4px; line-height: 1.35; }
+.status-log {
+  margin-top: 8px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; font-size: 11.5px; color: var(--muted); white-space: pre-wrap;
+}
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px 14px; box-shadow: var(--shadow); }
+.card-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+.card-val { font-size: 20px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.card.bad .card-val { color: var(--danger); }
+.card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.delta { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+.delta.good { background: var(--ok-soft); color: #15803d; }
+.delta.bad { background: var(--danger-soft); color: #b91c1c; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; }
+.tabbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); gap: 10px; flex-wrap: wrap;
+}
+.tabs { display: flex; gap: 4px; background: #e2e8f0; padding: 3px; border-radius: 8px; }
+.tabs button { border: none; background: transparent; color: #334155; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.tabs button.act { background: #fff; color: var(--primary); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.tab-body { padding: 12px 14px; }
+
+.map-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: #334155; }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.2); }
+.map-wrap { position: relative; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: #e2edf8; }
+#map { width: 100%; height: 490px; display: block; cursor: grab; }
+#map:active { cursor: grabbing; }
+.map-ctrls { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
+.map-ctrls button {
+  width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--border-strong);
+  background: rgba(255,255,255,0.94); font-weight: 700; font-size: 14px; cursor: pointer;
+  color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+}
+.map-ctrls button:hover { background: #fff; }
+#tip {
+  position: absolute; pointer-events: none; display: none; background: rgba(15, 23, 42, 0.92); color: #fff;
+  padding: 6px 9px; border-radius: 6px; font-size: 11.5px; max-width: 260px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 5;
+}
+
+.tbl-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.scroll { overflow: auto; max-height: 520px; border: 1px solid var(--border); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; text-align: right; }
+th { background: var(--surface-2); position: sticky; top: 0; font-weight: 650; color: #334155; cursor: pointer; z-index: 2; }
+th:hover { background: #e2e8f0; }
+td.l, th.l { text-align: left; }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: #f0f9ff; }
+tr.sel td { background: #fef3c7; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 650; }
+.badge-OK { background: var(--ok-soft); color: #15803d; }
+.badge-SUSPECT { background: var(--warn-soft); color: #b45309; }
+.badge-EXCLUDE { background: var(--danger-soft); color: #b91c1c; }
+
+.insp-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap;
+}
+.insp-title { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+.insp-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #e2e8f0; color: #334155; font-weight: 550; }
+.insp-body { padding: 12px 14px; }
+.insp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.mini-stat { background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; }
+.mini-stat small { display: block; font-size: 10.5px; color: var(--muted); }
+.mini-stat b { font-size: 13.5px; color: var(--ink); }
+.note-banner {
+  margin-bottom: 10px; padding: 7px 10px; border-radius: 7px;
+  background: var(--warn-soft); border-left: 3px solid var(--warn); font-size: 12px; color: #78350f;
+}
+.charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; }
+.chart-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: #fff; }
+canvas.ch { width: 100%; height: 240px; display: block; }
+
+.sub-tables { display: grid; gap: 16px; }
+.sub-tables h4 { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
+.method-box { max-width: 840px; font-size: 12.5px; color: #334155; }
+.method-box h4 { margin: 12px 0 5px; color: var(--ink); font-size: 13.5px; }
+.method-box ol, .method-box ul { margin: 4px 0 8px; padding-left: 20px; }
+.method-box li { margin-bottom: 4px; }
+code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.5px; color: #0f4c81; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="brand-badge">LV</div>
+    <div>
+      <h1>Dutch LV Transformer Loading &amp; V2G/V2H Model</h1>
+      <div class="sub">Snakemake 5-DSO Master &times; NEDU 2027 Quarter-Hour Profiles &times; ElaadNL EV Scenarios</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="pill" id="active_pill">Load data to begin</span>
+    <button class="btn btn-primary" id="csv">Export Results CSV</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside id="side">
+    <details class="sec" open>
+      <summary>1. Data Inputs</summary>
+      <div class="sec-body">
+        <label class="drop" id="d_m">
+          <span class="dot"></span>
+          <div><div class="drop-title">District Master (.xlsx)</div><span class="drop-sub" id="s_m">Drop district_master_2024.xlsx</span></div>
+          <input type="file" id="f_m" accept=".xlsx" hidden>
+        </label>
+        <label class="drop" id="d_n">
+          <span class="dot"></span>
+          <div><div class="drop-title">NEDU 2027 Profiles (.csv / .xlsx)</div><span class="drop-sub" id="s_n">Drop Standaardprofielen 2027 CSV</span></div>
+          <input type="file" id="f_n" accept=".csv,.xlsx" hidden>
+        </label>
+        <div class="row-ctrl">
+          <label>NEDU category</label>
+          <select id="nedu_cat"><option value="E1A">E1A (standard)</option><option value="E1B">E1B (night)</option><option value="E1C">E1C (evening)</option></select>
+        </div>
+        <label class="drop" id="d_s">
+          <span class="dot"></span>
+          <div><div class="drop-title">District Map (.geojson / .zip)</div><span class="drop-sub" id="s_s">Drop pdok_wijken_2024_simple.geojson</span></div>
+          <input type="file" id="f_s" multiple accept=".zip,.shp,.dbf,.prj,.cpg,.shx,.geojson,.json" hidden>
+        </label>
+        <div class="row-ctrl" style="margin-bottom:0">
+          <label>Map code field</label>
+          <select id="s_code" style="max-width:165px"></select>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary>2. Scenario &amp; Scope</summary>
+      <div class="sec-body">
+        <div class="row-ctrl">
+          <label>ElaadNL EV year</label>
+          <select id="ev_year"><option value="">baseline</option></select>
+        </div>
+        <div class="row-ctrl">
+          <label>ElaadNL scenario</label>
+          <select id="ev_scen"><option value="">baseline</option></select>
+        </div>
+        <div class="row-ctrl">
+          <label>DSO territory</label>
+          <select id="dso_flt"><option value="ALL">All DSOs</option></select>
+        </div>
+        <div class="row-ctrl">
+          <label><input type="checkbox" id="exSus"> Exclude SUSPECT districts</label>
+        </div>
+        <div class="row-ctrl" style="margin-bottom:0">
+          <label>Max hh/station filter</label>
+          <input type="number" id="maxhps" value="" placeholder="no limit" style="width:88px">
+        </div>
+      </div>
+    </details>
+
+    <details class="sec flex-sec" open>
+      <summary>3. V2H &amp; V2G Flexibility</summary>
+      <div class="sec-body">
+        <div class="ctrl">
+          <div class="ctrl-head"><label>V2H adoption (% of home EVs)</label><span class="val-badge" id="v_v2h"></span></div>
+          <input type="range" id="v2h" min="0" max="100" value="0">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>V2G adoption (% of home EVs)</label><span class="val-badge" id="v_v2g"></span></div>
+          <input type="range" id="v2g" min="0" max="100" value="0">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Evening plug-in availability (17&ndash;22h)</label><span class="val-badge" id="v_aeve"></span></div>
+          <input type="range" id="aeve" min="0" max="100" value="65">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Midday plug-in availability (10&ndash;16h)</label><span class="val-badge" id="v_aday"></span></div>
+          <input type="range" id="aday" min="0" max="100" value="35">
+        </div>
+        <div class="row-ctrl">
+          <label>Bidirectional power (kW)</label>
+          <input type="number" id="pbi" value="7.4" step="0.2" min="1" max="22" style="width:74px">
+        </div>
+        <div class="row-ctrl">
+          <label>Usable daily reserve (kWh/EV)</label>
+          <input type="number" id="eres" value="15" step="1" min="2" max="60" style="width:74px">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Round-trip efficiency (&eta;)</label><span class="val-badge" id="v_eta"></span></div>
+          <input type="range" id="eta" min="75" max="98" value="88">
+        </div>
+        <span class="hint" id="flex_note">V2H offsets own home load only; V2G also shares capacity across the transformer. Discharged energy recharges 00&ndash;06h (with &eta; losses).</span>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary>4. Transformer Fleet &amp; Limits</summary>
+      <div class="sec-body">
+        <div class="ctrl">
+          <div class="ctrl-head"><label>250 kVA share weight</label><span class="val-badge" id="v_sh250"></span></div>
+          <input type="range" id="sh250" min="0" max="100" value="10">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>400 kVA share weight</label><span class="val-badge" id="v_sh400"></span></div>
+          <input type="range" id="sh400" min="0" max="100" value="40">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>630 kVA share weight</label><span class="val-badge" id="v_sh630"></span></div>
+          <input type="range" id="sh630" min="0" max="100" value="50">
+        </div>
+        <div class="row-ctrl">
+          <label>Assignment mode</label>
+          <select id="assign"><option value="rank">Rank by hh/station</option><option value="random">Uniform mix</option></select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Power factor (cos &phi;)</label><span class="val-badge" id="v_cos"></span></div>
+          <input type="range" id="cos" min="80" max="100" value="95">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Loading threshold (% of rating)</label><span class="val-badge" id="v_limit"></span></div>
+          <input type="range" id="limit" min="50" max="130" value="80">
+        </div>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary>5. Demand, PV &amp; EV Charging</summary>
+      <div class="sec-body">
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Household consumption &times;</label><span class="val-badge" id="v_cons"></span></div>
+          <input type="range" id="cons" min="50" max="200" value="100">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>PV feed-in &times;</label><span class="val-badge" id="v_pv"></span></div>
+          <input type="range" id="pv" min="0" max="300" value="100">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>EV home charging &times;</label><span class="val-badge" id="v_ev"></span></div>
+          <input type="range" id="ev" min="0" max="300" value="100">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>PV homes grid use vs non-PV</label><span class="val-badge" id="v_pvr"></span></div>
+          <input type="range" id="pvr" min="50" max="130" value="100">
+        </div>
+        <div class="row-ctrl">
+          <label>Uncontrolled EV shape</label>
+          <select id="evs"><option value="evening">Uncontrolled evening</option><option value="flat">Flat all day</option><option value="night">Smart night (23&ndash;06h)</option></select>
+        </div>
+        <div class="row-ctrl" style="margin-bottom:0">
+          <label>Fallback PV feed-in (kWh)</label>
+          <input type="number" id="fpv" value="2700" style="width:74px">
+        </div>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary>6. Diversity &amp; Dispersion</summary>
+      <div class="sec-body">
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Station size spread (CV)</label><span class="val-badge" id="v_cv"></span></div>
+          <input type="range" id="cv" min="0" max="100" value="30">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Peak severity z (&sigma;)</label><span class="val-badge" id="v_z"></span></div>
+          <input type="range" id="z" min="0" max="40" value="20">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Household load CV</label><span class="val-badge" id="v_kc"></span></div>
+          <input type="range" id="kc" min="0" max="150" value="100">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>PV size CV</label><span class="val-badge" id="v_kpv"></span></div>
+          <input type="range" id="kpv" min="0" max="100" value="30">
+        </div>
+        <div class="row-ctrl" style="margin-bottom:0">
+          <label>EV charger power (kW)</label>
+          <input type="number" id="pev" value="7.4" step="0.1" style="width:74px">
+        </div>
+      </div>
+    </details>
+
+    <div class="status-log" id="msg">Ready. Drop your District Master (.xlsx) and NEDU 2027 CSV to run the model.</div>
+  </aside>
+
+  <main id="mainc">
+    <div class="cards" id="cards">
+      <div class="card"><div class="card-lbl">Status</div><div class="card-val">Waiting</div><div class="card-sub">Load Master + NEDU files</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="tabbar">
+        <div class="tabs">
+          <button data-t="map" class="act">Spatial Map</button>
+          <button data-t="list">District Table</button>
+          <button data-t="arch">Breakdowns</button>
+          <button data-t="info">Methodology</button>
+        </div>
+        <div id="map_metric_wrap" style="display:flex;align-items:center;gap:8px">
+          <label style="font-size:12px;color:var(--muted);font-weight:550">Colour by</label>
+          <select id="metric">
+            <option value="share">Overloaded stations (%)</option>
+            <option value="relieved">Stations relieved by V2G/V2H (%)</option>
+            <option value="uimp">Peak import (% of rating)</option>
+            <option value="uexp">Peak feed-in (% of rating)</option>
+            <option value="hps">Households per station</option>
+            <option value="cls">Main transformer class (kVA)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="tab-body" id="t_map">
+        <div class="map-bar">
+          <div class="legend" id="leg"></div>
+          <span class="hint" style="margin:0">Scroll to zoom &middot; Drag to pan &middot; Click any district to inspect</span>
+        </div>
+        <div class="map-wrap">
+          <canvas id="map" width="960" height="490"></canvas>
+          <div class="map-ctrls">
+            <button id="z_in" title="Zoom in">+</button>
+            <button id="z_out" title="Zoom out">&minus;</button>
+            <button id="z_rst" title="Reset view">&#x21BA;</button>
+          </div>
+          <div id="tip"></div>
+        </div>
+      </div>
+
+      <div class="tab-body" id="t_list" style="display:none">
+        <div class="tbl-bar">
+          <input type="text" id="q" placeholder="Filter code, district, municipality, DSO, or reason&hellip;" style="width:310px">
+          <label style="font-size:12px"><input type="checkbox" id="onlyo"> Only overloaded</label>
+          <label style="font-size:12px"><input type="checkbox" id="onlys"> Only SUSPECT</label>
+        </div>
+        <div class="scroll" id="tbl"></div>
+      </div>
+
+      <div class="tab-body" id="t_arch" style="display:none">
+        <div class="sub-tables">
+          <div><h4>By Urbanity Archetype</h4><div id="archt"></div></div>
+          <div><h4>By DSO Territory</h4><div id="dsot"></div></div>
+          <div><h4>By Transformer Class</h4><div id="clst"></div></div>
+        </div>
+      </div>
+
+      <div class="tab-body" id="t_info" style="display:none">
+        <div class="method-box" id="infot"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="selbox" style="display:none">
+      <div class="insp-head">
+        <div>
+          <div class="insp-title" id="seltitle"></div>
+          <div class="insp-tags" id="seltags"></div>
+        </div>
+        <button class="btn" id="btn_zoom">Zoom on map</button>
+      </div>
+      <div class="insp-body">
+        <div id="selnote"></div>
+        <div class="insp-stats" id="selstats"></div>
+        <div class="charts-grid">
+          <div class="chart-card"><canvas class="ch" id="ch1"></canvas></div>
+          <div class="chart-card"><canvas class="ch" id="ch2"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const dec=new TextDecoder();
+
+async function inflateRaw(data){
+  const s=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function readZip(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);let e=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-70000);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error('Not a valid ZIP');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={};
+  for(let k=0;k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    const method=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nl));p+=46+nl+el+cl;
+    if(name.endsWith('/'))continue;
+    const ds=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true);
+    out[name]={method,raw:u8.subarray(ds,ds+cs)};
+  }
+  return out;
+}
+async function zget(z,name){const f=z[name];if(!f)return null;if(f.method===0)return f.raw;if(f.method===8)return await inflateRaw(f.raw);throw new Error('Unsupported ZIP compression')}
+const unent=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
+function colIdx(ref){let n=0;for(const ch of ref.replace(/\d/g,''))n=n*26+ch.charCodeAt(0)-64;return n-1}
+async function parseXlsx(buf,prefer){
+  const z=await readZip(buf);let ss=[];
+  if(z['xl/sharedStrings.xml']){
+    const x=dec.decode(await zget(z,'xl/sharedStrings.xml'));
+    for(const m of x.matchAll(/<si>([\s\S]*?)<\/si>/g)){let s='';for(const t of m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g))s+=t[1];ss.push(unent(s))}
+  }
+  let sn=null;
+  try{
+    const wb=dec.decode(await zget(z,'xl/workbook.xml')),rel=dec.decode(await zget(z,'xl/_rels/workbook.xml.rels'));
+    const sheets=[...wb.matchAll(/<sheet\s[^>]*?name="([^"]*)"[^>]*?r:id="([^"]*)"/g)].map(m=>({name:unent(m[1]),rid:m[2]}));
+    const rels={};for(const m of rel.matchAll(/<Relationship\s[^>]*>/g)){const id=/Id="([^"]*)"/.exec(m[0]),tg=/Target="([^"]*)"/.exec(m[0]);if(id&&tg)rels[id[1]]=tg[1].replace(/^\/?(xl\/)?/,'xl/')}
+    const pick=sheets.find(s=>prefer&&s.name.toLowerCase()===prefer)||sheets[0];sn=rels[pick.rid];
+  }catch(e){}
+  if(!sn||!z[sn])sn=Object.keys(z).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>parseInt(a.match(/\d+/))-parseInt(b.match(/\d+/)))[0];
+  const x=dec.decode(await zget(z,sn));const rows=[];
+  for(const rm of x.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)){
+    const row=[];
+    for(const cm of rm[1].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+      const at=cm[1],body=cm[2]||'';const ref=/r="([A-Z]+\d+)"/.exec(at);if(!ref)continue;
+      const t=(/t="(\w+)"/.exec(at)||[])[1];let v='';
+      if(t==='inlineStr'){const m=/<t[^>]*>([\s\S]*?)<\/t>/.exec(body);v=m?unent(m[1]):''}
+      else{const m=/<v>([\s\S]*?)<\/v>/.exec(body);if(m){v=t==='s'?ss[+m[1]]:(t==='str'||t==='b'||t==='e'?unent(m[1]):(m[1]===''?'':+m[1]))}}
+      row[colIdx(ref[1])]=v;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+const numv=v=>{if(typeof v==='number')return v;if(v===''||v==null)return NaN;const x=parseFloat(String(v).replace(',','.'));return isNaN(x)?NaN:x};
+
+let EV_YEARS=[],EV_SCENS=[],DSO_LIST=[];
+function parseMaster(rows){
+  let h=0;for(let i=0;i<10;i++)if((rows[i]||[]).includes('district_code')){h=i;break}
+  const H=rows[h].map(v=>String(v??'').trim()),ix=n=>H.indexOf(n);
+  const need=['district_code','households_total','avg_electricity_consumption_kwh','avg_electricity_feed_in_kwh','dwellings_with_solar_pv','elec_MWh_thuis','substation_count_new','reliability'];
+  const miss=need.filter(n=>ix(n)<0);if(miss.length)throw new Error('Master lacks columns: '+miss.join(', '));
+  const evCols=[],cpCols=[],nevCols=[];const ySet=new Set(),sSet=new Set(),dSet=new Set();
+  H.forEach((name,ci)=>{
+    let m=/^elec_MWh_thuis_(\d{4})_([a-z]+)$/i.exec(name);
+    if(m){evCols.push({key:m[1]+'_'+m[2].toLowerCase(),ci});ySet.add(m[1]);sSet.add(m[2].toLowerCase());return}
+    m=/^laadpunten_thuis_(\d{4})_([a-z]+)$/i.exec(name);
+    if(m){cpCols.push({key:m[1]+'_'+m[2].toLowerCase(),ci});return}
+    m=/^n_ev_(\d{4})_([a-z]+)$/i.exec(name);
+    if(m){nevCols.push({key:m[1]+'_'+m[2].toLowerCase(),ci});return}
+  });
+  EV_YEARS=[...ySet].sort();
+  const sOrd={laag:1,midden:2,hoog:3};
+  EV_SCENS=[...sSet].sort((a,b)=>(sOrd[a]||9)-(sOrd[b]||9));
+  const iDso=ix('dso_elaadnl'),iReas=ix('reliability_reason'),iNote=ix('investigation_note'),iCp=ix('laadpunten_thuis'),iNev=ix('n_ev');
+  const out=[];
+  for(let i=h+1;i<rows.length;i++){
+    const r=rows[i];if(!r||!r[ix('district_code')])continue;
+    const dso=iDso>=0?String(r[iDso]??'').trim():'';
+    if(dso)dSet.add(dso);
+    const evMap={},cpMap={},nevMap={};
+    for(const c of evCols)evMap[c.key]=numv(r[c.ci]);
+    for(const c of cpCols)cpMap[c.key]=numv(r[c.ci]);
+    for(const c of nevCols)nevMap[c.key]=numv(r[c.ci]);
+    out.push({
+      code:String(r[ix('district_code')]).trim(),
+      name:ix('district_name')>=0?String(r[ix('district_name')]??''):'',
+      mun:ix('municipality_name')>=0?String(r[ix('municipality_name')]??''):'',
+      dso,
+      urb:numv(r[ix('urbanity_level_1_5')]),
+      hh:numv(r[ix('households_total')]),
+      C:numv(r[ix('avg_electricity_consumption_kwh')]),
+      F:numv(r[ix('avg_electricity_feed_in_kwh')]),
+      pv:numv(r[ix('dwellings_with_solar_pv')])/100,
+      evE:numv(r[ix('elec_MWh_thuis')]),
+      cpHome:iCp>=0?numv(r[iCp]):NaN,
+      nEv:iNev>=0?numv(r[iNev]):NaN,
+      evMap,cpMap,nevMap,
+      S:numv(r[ix('substation_count_new')]),
+      rel:String(r[ix('reliability')]??'').trim(),
+      reason:iReas>=0?String(r[iReas]??'').trim():'',
+      note:iNote>=0?String(r[iNote]??'').trim():''
+    });
+  }
+  DSO_LIST=[...dSet].sort();
+  return out;
+}
+
+function parseNeduXlsx(rows){
+  let hdrType=-1,hdrDir=-1;for(let i=0;i<12;i++){const a=(rows[i]||[])[2];if(a==='Type')hdrType=i;if(a==='Richting')hdrDir=i}
+  if(hdrType<0||hdrDir<0)throw new Error('NEDU XLSX: missing Type/Richting headers');
+  const map={};
+  for(let c=3;c<(rows[hdrType]||[]).length;c++){
+    const ty=String(rows[hdrType][c]||''),di=String(rows[hdrDir][c]||'');
+    const pv=/w\/o/i.test(ty)?'no':(/w\s*pv/i.test(ty)?'pv':null);const dir=/consum/i.test(di)?'A':(/feed/i.test(di)?'I':null);
+    if(pv&&dir&&!map[pv+dir])map[pv+dir]=c;
+  }
+  for(const k of ['noA','pvA','pvI'])if(map[k]===undefined)throw new Error('NEDU XLSX missing: '+k);
+  const data=rows.filter((r,i)=>i>hdrDir&&r&&r[2]!==undefined&&r[2]!==''&&!isNaN(numv(r[map.noA])));
+  const N=data.length;if(N!==35040&&N!==35136)throw new Error('Expected 35040/35136 steps, got '+N);
+  const get=c=>{const a=new Float64Array(N);for(let i=0;i<N;i++)a[i]=numv(data[i][c]);return a};
+  const o={N,c0:get(map.noA),c1:get(map.pvA),i1:get(map.pvI),source:'xlsx'};
+  const sum=a=>a.reduce((s,v)=>s+v,0);o.sums={c0:sum(o.c0),c1:sum(o.c1),i1:sum(o.i1)};
+  return o;
+}
+
+let NEDU_CSV_CACHE=null;
+function parseNeduCsvAll(text){
+  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/);
+  let rCat=-1,rType=-1,rDir=-1;
+  for(let i=0;i<15;i++){
+    const p=(lines[i]||'').split(';');
+    if(p[2]==='Categoriecode')rCat=i;
+    if(p[2]==='Type')rType=i;
+    if(p[2]==='Richting')rDir=i;
+  }
+  if(rCat<0||rType<0||rDir<0)throw new Error('NEDU CSV: missing Categoriecode/Type/Richting rows');
+  const cats=lines[rCat].split(';'),types=lines[rType].split(';'),dirs=lines[rDir].split(';');
+  const byCat={};
+  for(let c=3;c<cats.length;c++){
+    const cat=(cats[c]||'').trim(),ty=(types[c]||'').trim().toUpperCase(),di=(dirs[c]||'').trim().toUpperCase();
+    if(!/^E1[ABC]$/.test(cat))continue;
+    if(!byCat[cat])byCat[cat]={};
+    if(ty==='AZI'&&di==='A')byCat[cat].noA=c;
+    if(ty==='AMI'&&di==='A')byCat[cat].pvA=c;
+    if(ty==='AMI'&&di==='I')byCat[cat].pvI=c;
+  }
+  const avail=Object.keys(byCat).filter(k=>byCat[k].noA!==undefined&&byCat[k].pvA!==undefined&&byCat[k].pvI!==undefined);
+  if(!avail.length)throw new Error('NEDU CSV: no E1A/E1B/E1C AZI/AMI columns found');
+  const dataLines=[];
+  for(let i=rDir+1;i<lines.length;i++){
+    const ln=lines[i];if(!ln)continue;
+    const p=ln.split(';');
+    if(p.length>5&&!isNaN(parseFloat(p[byCat[avail[0]].noA])))dataLines.push(p);
+  }
+  const N=dataLines.length;if(N!==35040&&N!==35136)throw new Error('Expected 35040/35136 steps, got '+N);
+  const out={};
+  for(const cat of avail){
+    const m=byCat[cat],c0=new Float64Array(N),c1=new Float64Array(N),i1=new Float64Array(N);
+    for(let i=0;i<N;i++){c0[i]=parseFloat(dataLines[i][m.noA]);c1[i]=parseFloat(dataLines[i][m.pvA]);i1[i]=parseFloat(dataLines[i][m.pvI])}
+    const sum=a=>a.reduce((s,v)=>s+v,0);
+    out[cat]={N,c0,c1,i1,source:'csv:'+cat,sums:{c0:sum(c0),c1:sum(c1),i1:sum(i1)}};
+  }
+  return out;
+}
+
+const EVSHAPES={
+ evening:[0.02,0.015,0.015,0.01,0.01,0.01,0.01,0.01,0.01,0.015,0.015,0.015,0.02,0.02,0.02,0.025,0.04,0.07,0.10,0.11,0.10,0.08,0.06,0.04],
+ flat:new Array(24).fill(1),
+ night:[0.10,0.10,0.10,0.10,0.10,0.09,0.03,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.03,0.10]
+};
+function evSeries(N,shapeName){
+  const s=EVSHAPES[shapeName],tot=s.reduce((a,b)=>a+b,0),days=N/96,out=new Float64Array(N);
+  for(let i=0;i<N;i++){const h=Math.floor((i%96)/4);out[i]=s[h]/tot/4/days}
+  return out;
+}
+function qnorm(p){
+  const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00],
+  b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,6.680131188771972e+01,-1.328068155288572e+01],
+  c=[-7.784894002430293e-03,-3.223964580411365e-01,-2.400758277161838e+00,-2.549732539343734e+00,4.374664141464968e+00,2.938163982698783e+00],
+  d=[7.784695709041462e-03,3.224671290700398e-01,2.445134137142996e+00,3.754408661907416e+00];
+  let q,r;if(p<0.02425){q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+  if(p>1-0.02425){q=Math.sqrt(-2*Math.log(1-p));return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+  q=p-0.5;r=q*q;return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)
+}
+const MQ=41,QN=Array.from({length:MQ},(_,j)=>qnorm((j+0.5)/MQ));
+const CLASSES=[250,400,630];
+
+function overN(A,B,z,hps,cv,cap){
+  if(!(A>0)||!(hps>0))return {p:0,exc:0};
+  if(cv<=0){const L=hps*A+z*B*Math.sqrt(hps);return L>cap?{p:1,exc:L-cap}:{p:0,exc:0}}
+  const s2=Math.log(1+cv*cv),s=Math.sqrt(s2),m=Math.log(hps)-s2/2;let o=0,ex=0;
+  for(const q of QN){const n=Math.exp(m+s*q),L=n*A+z*B*Math.sqrt(n);if(L>cap){o++;ex+=L-cap}}
+  return {p:o/MQ,exc:o?ex/o:0};
+}
+function validDistrict(r){return r.S>0&&r.hh>0&&!isNaN(r.C)}
+function normShares(a){const s=a[250]+a[400]+a[630];if(!(s>0))return {250:0,400:0.5,630:0.5};return {250:a[250]/s,400:a[400]/s,630:a[630]/s}}
+function allocate(items,sh,mode){
+  const out=new Map();
+  if(mode==='random'){for(const it of items)out.set(it.id,{250:sh[250],400:sh[400],630:sh[630]});return out}
+  const tot=items.reduce((s,x)=>s+x.S,0),order=items.slice().sort((a,b)=>b.hps-a.hps);
+  const b1=sh[630]*tot,b2=b1+sh[400]*tot;let cum=0;
+  for(const it of order){const lo=cum,hi=cum+it.S;cum=hi;const ov=(a,b)=>Math.max(0,Math.min(hi,b)-Math.max(lo,a));
+    const s630=ov(0,b1)/it.S,s400=ov(b1,b2)/it.S;out.set(it.id,{630:s630,400:s400,250:Math.max(0,1-s630-s400)})}
+  return out;
+}
+function activeVal(map,fallback,key){
+  if(key && map && map[key]!==undefined && !isNaN(map[key]))return map[key];
+  return fallback;
+}
+
+function modelDistrict(r,P,B,sh){
+  const S=r.S,N=r.hh;if(!validDistrict(r))return null;
+  const hps=N/S;let p=r.pv;let pvEst=false;
+  const Fm=(isNaN(r.F)?0:r.F)*P.pvMult;
+  if(isNaN(p)){p=Math.min(1,(isNaN(r.F)?0:r.F)/P.fpvFallback);pvEst=true}
+  const ratio=P.pvRatio,C=r.C*P.cons,Cnp=C/((1-p)+p*ratio),Cpv=Cnp*ratio;
+  const Fpv=p>0?Fm/p:0;
+  const evMWh=activeVal(r.evMap,r.evE,P.evKey);
+  const cpRaw=activeVal(r.cpMap,r.cpHome,P.evKey);
+  const nEvRaw=activeVal(r.nevMap,r.nEv,P.evKey);
+  const cpHome=!isNaN(cpRaw)?cpRaw:(!isNaN(evMWh)?evMWh/2.5:0);
+  const fEv=(cpHome/N)*P.evMult;
+  const fV2H=fEv*P.v2hEff, fV2G=fEv*P.v2gEff;
+  const flexOn=(fV2H+fV2G)>1e-9;
+
+  const evh=(isNaN(evMWh)?0:evMWh*1000/N)*P.evMult;
+  const a=(1-p)*Cnp*4,b=p*Cpv*4,d=p*Fpv*4,e=evh*4;
+  const {c0,c1,i1,ev,N:T}=B;
+  const z=P.z,sq=Math.sqrt(hps),kc2=P.kc*P.kc,kp2=P.kpv*P.kpv,Pev=P.pev;
+  const Pbi=P.pbi, aEve=P.aEve, aDay=P.aDay, eta=P.eta;
+  const maxDisDay=(fV2H+fV2G)*aEve*P.eRes;
+  const maxSoakDay=(fV2H+fV2G)*aDay*P.eRes;
+  const v2gEveCap=fV2G*aEve*Pbi, v2gDayCap=fV2G*aDay*Pbi;
+
+  let mxI=-1e18,mxE=-1e18,tI=0,tE=0,AI=0,BI=0,AE=0,BE=0;
+  let bMxI=-1e18,bMxE=-1e18,bAI=0,bBI=0,bAE=0,bBE=0;
+  let prevDisKwh=0;
+  const days=T/96;
+
+  for(let day=0;day<days;day++){
+    let remDis=maxDisDay, remSoak=maxSoakDay, dayDisKwh=0;
+    const rebKW=flexOn?(prevDisKwh/eta)/6.0:0;
+    const baseIdx=day*96;
+    for(let s=0;s<96;s++){
+      const t=baseIdx+s;
+      const mc=a*c0[t]+b*c1[t], me=e*ev[t], mp=d*i1[t], mu0=mc+me-mp;
+      let sd=0;
+      if(z>0){const v=kc2*mc*mc+Math.max(0,Pev*me-me*me)+kp2*mp*mp;sd=Math.sqrt(v)}
+      const bli=hps*mu0+z*sq*sd, ble=-hps*mu0+z*sq*sd;
+      if(bli>bMxI){bMxI=bli;bAI=mu0;bBI=sd}
+      if(ble>bMxE){bMxE=ble;bAE=-mu0;bBE=sd}
+
+      let mu=mu0;
+      if(flexOn){
+        if(s<24){
+          mu=mu0+rebKW;
+        } else if(s>=40 && s<64 && mu0<0 && remSoak>1e-9){
+          const exp=-mu0;
+          const sV2H=fV2H*aDay*(exp<Pbi?exp:Pbi);
+          const remExp=exp-sV2H;
+          const sV2G=remExp>0?(v2gDayCap<remExp?v2gDayCap:remExp):0;
+          let soak=sV2H+sV2G;
+          const capSoak=remSoak*4;
+          if(soak>capSoak)soak=capSoak;
+          remSoak-=soak*0.25;
+          mu=mu0+soak;
+        } else if(s>=68 && s<88 && mu0>0 && remDis>1e-9){
+          const dV2H=fV2H*aEve*(mu0<Pbi?mu0:Pbi);
+          const remImp=mu0-dV2H;
+          const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
+          let dis=dV2H+dV2G;
+          const capDis=remDis*4;
+          if(dis>capDis)dis=capDis;
+          remDis-=dis*0.25;
+          dayDisKwh+=dis*0.25;
+          mu=mu0-dis;
+        }
+      }
+      const li=hps*mu+z*sq*sd, le=-hps*mu+z*sq*sd;
+      if(li>mxI){mxI=li;tI=t;AI=mu;BI=sd}
+      if(le>mxE){mxE=le;tE=t;AE=-mu;BE=sd}
+    }
+    prevDisKwh=dayDisKwh;
+  }
+
+  const res={
+    hps,p,pvEst,Cnp,Cpv,Fpv,evh,cpHome:cpHome*P.evMult,nEv:isNaN(nEvRaw)?NaN:nEvRaw*P.evMult,
+    fV2H,fV2G,flexOn,tImp:tI,tExp:tE,
+    impKW:Math.max(0,mxI),expKW:Math.max(0,mxE),
+    bImpKW:Math.max(0,bMxI),bExpKW:Math.max(0,bMxE),
+    AI,BI,AE,BE,a,b,d,e,S,sh
+  };
+  res.cls={};
+  let oI=0,oE=0,oA=0,exI=0,exE=0,oA100=0,boA=0,boI=0,boE=0,bexI=0,bexE=0,main=630,ms=-1;
+  for(const kva of CLASSES){
+    const share=sh[kva],rate=kva*P.cos,cap=rate*P.limit;
+    if(share>ms){ms=share;main=kva}
+    if(share<=1e-9){res.cls[kva]={cap,rate,share:0,n:0,nA:0,n100:0,nI:0,nE:0,excI:0,excE:0};continue}
+    const Ii=overN(AI,BI,z,hps,P.cv,cap), Ee=overN(AE,BE,z,hps,P.cv,cap);
+    const I1=overN(AI,BI,z,hps,P.cv,rate), E1=overN(AE,BE,z,hps,P.cv,rate);
+    const w=S*share, nI=w*Ii.p, nE=w*Ee.p, nA=w*Math.max(Ii.p,Ee.p), n100=w*Math.max(I1.p,E1.p);
+    oI+=nI;oE+=nE;oA+=nA;exI+=nI*Ii.exc;exE+=nE*Ee.exc;oA100+=n100;
+    if(flexOn){
+      const bIi=overN(bAI,bBI,z,hps,P.cv,cap), bEe=overN(bAE,bBE,z,hps,P.cv,cap);
+      const bnI=w*bIi.p, bnE=w*bEe.p;
+      boI+=bnI;boE+=bnE;boA+=w*Math.max(bIi.p,bEe.p);bexI+=bnI*bIi.exc;bexE+=bnE*bEe.exc;
+    } else {
+      boI+=nI;boE+=nE;boA+=nA;bexI+=nI*Ii.exc;bexE+=nE*Ee.exc;
+    }
+    res.cls[kva]={cap,rate,share,n:w,nA,n100,nI,nE,excI:Ii.exc,excE:Ee.exc};
+  }
+  res.main=main;res.rateMain=main*P.cos;
+  res.uImp=res.impKW/res.rateMain*100;res.uExp=res.expKW/res.rateMain*100;
+  Object.assign(res,{oI,oE,oA,exI,exE,oA100,boA,boI,boE,bexI,bexE,relieved:Math.max(0,boA-oA)});
+  res.dir=oA<=0?'':(oI>=oE?'import':'export');
+  return res;
+}
+
+function simulateDay(m,P,B,day){
+  const {c0,c1,i1,ev}=B;
+  const sq=Math.sqrt(m.hps),kc2=P.kc*P.kc,kp2=P.kpv*P.kpv,Pev=P.pev;
+  const Pbi=P.pbi,aEve=P.aEve,aDay=P.aDay,eta=P.eta;
+  const maxDisDay=(m.fV2H+m.fV2G)*aEve*P.eRes;
+  const maxSoakDay=(m.fV2H+m.fV2G)*aDay*P.eRes;
+  const v2gEveCap=m.fV2G*aEve*Pbi, v2gDayCap=m.fV2G*aDay*Pbi;
+
+  let prevDisKwh=0;
+  if(m.flexOn && day>0){
+    let remDis=maxDisDay;const b0=(day-1)*96;
+    for(let s=68;s<88;s++){
+      const t=b0+s;const mu0=m.a*c0[t]+m.b*c1[t]+m.e*ev[t]-m.d*i1[t];
+      if(mu0>0 && remDis>1e-9){
+        const dV2H=m.fV2H*aEve*(mu0<Pbi?mu0:Pbi);
+        const remImp=mu0-dV2H;
+        const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
+        let dis=Math.min(dV2H+dV2G,remDis*4);
+        remDis-=dis*0.25;prevDisKwh+=dis*0.25;
+      }
+    }
+  }
+  const baseMean=[],flexMean=[],flexEnv=[];
+  let remDis=maxDisDay, remSoak=maxSoakDay;
+  const rebKW=m.flexOn?(prevDisKwh/eta)/6.0:0;
+  const baseIdx=day*96;
+  for(let s=0;s<96;s++){
+    const t=baseIdx+s;
+    const mc=m.a*c0[t]+m.b*c1[t], me=m.e*ev[t], mp=m.d*i1[t], mu0=mc+me-mp;
+    const sd=P.z>0?Math.sqrt(kc2*mc*mc+Math.max(0,Pev*me-me*me)+kp2*mp*mp):0;
+    let mu=mu0;
+    if(m.flexOn){
+      if(s<24) mu=mu0+rebKW;
+      else if(s>=40&&s<64&&mu0<0&&remSoak>1e-9){
+        const exp=-mu0, sV2H=m.fV2H*aDay*(exp<Pbi?exp:Pbi), remExp=exp-sV2H;
+        const sV2G=remExp>0?(v2gDayCap<remExp?v2gDayCap:remExp):0;
+        const soak=Math.min(sV2H+sV2G,remSoak*4);
+        remSoak-=soak*0.25; mu=mu0+soak;
+      } else if(s>=68&&s<88&&mu0>0&&remDis>1e-9){
+        const dV2H=m.fV2H*aEve*(mu0<Pbi?mu0:Pbi), remImp=mu0-dV2H;
+        const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
+        const dis=Math.min(dV2H+dV2G,remDis*4);
+        remDis-=dis*0.25; mu=mu0-dis;
+      }
+    }
+    baseMean.push(m.hps*mu0);
+    flexMean.push(m.hps*mu);
+    flexEnv.push({imp:m.hps*mu+P.z*sq*sd, exp:m.hps*mu-P.z*sq*sd});
+  }
+  return {baseMean,flexMean,flexEnv};
+}
+
+const MD=[31,28,31,30,31,30,31,31,30,31,30,31];
+function tLabel(t,N){const day=Math.floor(t/96),slot=t%96;const md=N===35136?[31,29,31,30,31,30,31,31,30,31,30,31]:MD;let d=day,m=0;while(d>=md[m]){d-=md[m];m++}
+  return `${String(d+1).padStart(2,'0')}-${String(m+1).padStart(2,'0')} ${String(Math.floor(slot/4)).padStart(2,'0')}:${String((slot%4)*15).padStart(2,'0')}`}
+function archetype(u){return u<=2?'Urban (1\u20132)':u===3?'Suburban (3)':u>=4?'Rural (4\u20135)':'Unknown'}
+
+function parseDbf(u8,enc){
+  const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  const n=dv.getUint32(4,true),hl=dv.getUint16(8,true),rl=dv.getUint16(10,true),fields=[];
+  for(let p=32;u8[p]!==0x0D&&p<hl;p+=32){let nm='';for(let i=0;i<11&&u8[p+i];i++)nm+=String.fromCharCode(u8[p+i]);fields.push({name:nm,type:String.fromCharCode(u8[p+11]),len:u8[p+16]})}
+  let d;try{d=new TextDecoder(enc||'utf-8')}catch(e){d=new TextDecoder('latin1')}
+  const recs=[];
+  for(let r=0;r<n;r++){let p=hl+r*rl+1;const rec={};for(const f of fields){const s=d.decode(u8.subarray(p,p+f.len)).trim();p+=f.len;rec[f.name]=(f.type==='N'||f.type==='F')&&s!==''&&!isNaN(+s)?+s:s}recs.push(rec)}
+  return {fields:fields.map(f=>f.name),recs};
+}
+function parseShpPolys(u8){
+  const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),out=[];let p=100;
+  while(p+8<=u8.byteLength){
+    const len=dv.getInt32(p+4,false)*2,c=p+8;p=c+len;const t=dv.getInt32(c,true);
+    if(![3,5,13,15,23,25].includes(t)){out.push(null);continue}
+    const np=dv.getInt32(c+36,true),pt=dv.getInt32(c+40,true);
+    const parts=new Int32Array(np+1);for(let i=0;i<np;i++)parts[i]=dv.getInt32(c+44+i*4,true);parts[np]=pt;
+    const po=c+44+np*4,xs=new Float64Array(pt),ys=new Float64Array(pt);
+    for(let i=0;i<pt;i++){xs[i]=dv.getFloat64(po+i*16,true);ys[i]=dv.getFloat64(po+i*16+8,true)}
+    out.push({parts,xs,ys});
+  }
+  return out;
+}
+function geoToShp(geo){
+  const feats=geo.type==='FeatureCollection'?geo.features:[geo];const shp=[],recs=[];
+  for(const ft of feats){const g=ft.geometry;recs.push(ft.properties||{});
+    if(!g||!/Polygon/.test(g.type)){shp.push(null);continue}
+    const polys=g.type==='Polygon'?[g.coordinates]:g.coordinates;const rings=[].concat(...polys);
+    const parts=[0];let n=0;for(const r of rings){n+=r.length;parts.push(n)}
+    const xs=new Float64Array(n),ys=new Float64Array(n);let k=0;for(const r of rings)for(const c of r){xs[k]=c[0];ys[k]=c[1];k++}
+    shp.push({parts:Int32Array.from(parts),xs,ys})}
+  return {shp,db:{fields:[...new Set(recs.slice(0,200).flatMap(r=>Object.keys(r)))],recs}};
+}
+function rd2wgs(x,y){
+  const dX=(x-155000)*1e-5,dY=(y-463000)*1e-5;
+  const N=3235.65389*dY-32.58297*dX**2-0.24750*dY**2-0.84978*dX**2*dY-0.06550*dY**3-0.01709*dX**2*dY**2-0.00738*dX+0.00530*dX**4-0.00039*dX**2*dY**3+0.00033*dX**4*dY-0.00012*dX*dY;
+  const E=5260.52916*dX+105.94684*dX*dY+2.45656*dX*dY**2-0.81885*dX**3+0.05594*dX*dY**3-0.05607*dX**3*dY+0.01199*dY-0.00256*dX**3*dY**2+0.00128*dX*dY**4+0.00022*dY**2-0.00022*dX**2+0.00026*dX**5;
+  return [5.38720621+E/3600,52.15517440+N/3600];
+}
+const CELL=0.05;
+function pip(P,x,y){const {parts,xs,ys}=P;let inside=false;
+  for(let s=0;s<parts.length-1;s++){const a=parts[s],b=parts[s+1];for(let i=a,j=b-1;i<b;j=i++){const yi=ys[i],yj=ys[j];if((yi>y)!==(yj>y)&&x<(xs[j]-xs[i])*(y-yi)/(yj-yi)+xs[i])inside=!inside}}
+  return inside}
+
+let MASTER=null,NEDU=null,POLYS=null,GRID=null,ROWS=[],ROW_MAP=new Map(),SEL=null,sortKey='oA',sortDir=-1,view=null;
+const log=t=>{$('msg').textContent=t};
+function setDrop(id,sid,ok,msg){$(id).classList.toggle('ok',ok);$(sid).textContent=msg}
+
+function populateMasterDropdowns(){
+  if(EV_YEARS.length && EV_SCENS.length){
+    $('ev_year').innerHTML=EV_YEARS.map(y=>`<option value="${y}">${y}</option>`).join('');
+    $('ev_scen').innerHTML=EV_SCENS.map(s=>`<option value="${s}">${s}</option>`).join('');
+    $('ev_year').value=EV_YEARS.includes('2026')?'2026':EV_YEARS[0];
+    $('ev_scen').value=EV_SCENS.includes('midden')?'midden':EV_SCENS[0];
+  }
+  $('dso_flt').innerHTML=['<option value="ALL">All DSOs</option>'].concat(DSO_LIST.map(d=>`<option value="${d}">${d}</option>`)).join('');
+}
+
+async function loadMaster(f){
+  try{
+    setDrop('d_m','s_m',false,'Reading workbook\u2026');
+    MASTER=parseMaster(await parseXlsx(await f.arrayBuffer(),'districts'));
+    populateMasterDropdowns();
+    setDrop('d_m','s_m',true,`${MASTER.length.toLocaleString()} districts \u00b7 ${EV_YEARS.length} yrs \u00d7 ${EV_SCENS.length} scen`);
+    go();
+  }catch(e){setDrop('d_m','s_m',false,'Error: '+e.message)}
+}
+function applyNeduCat(){
+  if(!NEDU_CSV_CACHE)return;
+  const cat=$('nedu_cat').value;
+  if(!NEDU_CSV_CACHE[cat])return;
+  NEDU=NEDU_CSV_CACHE[cat];
+  setDrop('d_n','s_n',true,`2027 CSV (${cat}) \u00b7 ${NEDU.N.toLocaleString()} steps`);
+  go();
+}
+async function loadNedu(f){
+  try{
+    setDrop('d_n','s_n',false,'Reading profiles\u2026');
+    const ext=(f.name.split('.').pop()||'').toLowerCase();
+    if(ext==='csv'){
+      NEDU_CSV_CACHE=parseNeduCsvAll(await f.text());
+      const avail=Object.keys(NEDU_CSV_CACHE);
+      $('nedu_cat').innerHTML=avail.map(c=>`<option value="${c}">${c}</option>`).join('');
+      $('nedu_cat').value=avail.includes('E1A')?'E1A':avail[0];
+      applyNeduCat();
+    } else {
+      NEDU_CSV_CACHE=null;
+      NEDU=parseNeduXlsx(await parseXlsx(await f.arrayBuffer(),null));
+      setDrop('d_n','s_n',true,`${f.name} \u00b7 ${NEDU.N.toLocaleString()} steps`);
+      go();
+    }
+  }catch(e){setDrop('d_n','s_n',false,'Error: '+e.message)}
+}
+async function loadShape(files){
+  try{
+    setDrop('d_s','s_s',false,'Reading geometry\u2026');
+    files=Array.from(files);const z={};let geo=null;
+    for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase();
+      if(ext==='zip')Object.assign(z,await readZip(await f.arrayBuffer()));
+      else if(ext==='geojson'||ext==='json')geo=JSON.parse(await f.text());
+      else z[f.name]={method:0,raw:new Uint8Array(await f.arrayBuffer())}}
+    let shp,db,prj='';
+    if(geo){const g=geoToShp(geo);shp=g.shp;db=g.db}
+    else{
+      const shps=Object.keys(z).filter(k=>/\.shp$/i.test(k));if(!shps.length)throw new Error('No .shp found');
+      const b=shps[0].slice(0,-4),find=e=>Object.keys(z).find(k=>k.toLowerCase()===(b+'.'+e).toLowerCase());
+      shp=parseShpPolys(await zget(z,shps[0]));if(!find('dbf'))throw new Error('Missing .dbf');
+      let enc='utf-8';const cp=find('cpg');if(cp){enc=dec.decode(await zget(z,cp)).trim()||'utf-8';if(/^1252$/.test(enc))enc='windows-1252'}
+      db=parseDbf(await zget(z,find('dbf')),enc);if(find('prj'))prj=dec.decode(await zget(z,find('prj')))}
+    window._shape={shp,db,prj};
+    $('s_code').innerHTML=db.fields.map((f,i)=>`<option value="${i}">${f}</option>`).join('');
+    const gi=db.fields.findIndex(f=>/^(wk_?code|wijkcode|district_code|statcode)/i.test(f));if(gi>=0)$('s_code').value=gi;
+    setDrop('d_s','s_s',true,`${shp.length.toLocaleString()} district polygons`);
+    buildPolys();drawMap();
+  }catch(e){setDrop('d_s','s_s',false,'Error: '+e.message)}
+}
+function buildPolys(){
+  const S=window._shape;if(!S)return;const f=S.db.fields[+$('s_code').value];const first=S.shp.find(s=>s);
+  const rd=/Amersfoort|RD_New|28992/i.test(S.prj)||(first&&Math.abs(first.xs[0])>180);POLYS=[];
+  S.shp.forEach((s,i)=>{if(!s)return;let xs=s.xs,ys=s.ys;
+    if(rd){xs=new Float64Array(s.xs.length);ys=new Float64Array(s.xs.length);for(let k=0;k<xs.length;k++){const r=rd2wgs(s.xs[k],s.ys[k]);xs[k]=r[0];ys[k]=r[1]}}
+    let a=1e9,b=1e9,c=-1e9,d=-1e9;for(let k=0;k<xs.length;k++){if(xs[k]<a)a=xs[k];if(xs[k]>c)c=xs[k];if(ys[k]<b)b=ys[k];if(ys[k]>d)d=ys[k]}
+    POLYS.push({parts:s.parts,xs,ys,minx:a,maxx:c,miny:b,maxy:d,code:String((S.db.recs[i]||{})[f]??'').trim()})});
+  GRID=new Map();POLYS.forEach((P,i)=>{for(let x=Math.floor(P.minx/CELL);x<=Math.floor(P.maxx/CELL);x++)for(let y=Math.floor(P.miny/CELL);y<=Math.floor(P.maxy/CELL);y++){const k=x*100000+y;let l=GRID.get(k);if(!l){l=[];GRID.set(k,l)}l.push(i)}});view=null;
+}
+$('s_code').onchange=()=>{buildPolys();drawMap()};
+$('nedu_cat').onchange=applyNeduCat;
+
+function params(){
+  const sh=normShares({250:+$('sh250').value,400:+$('sh400').value,630:+$('sh630').value});
+  const y=$('ev_year').value,sc=$('ev_scen').value;
+  let v2h=+$('v2h').value/100, v2g=+$('v2g').value/100;
+  let v2hEff=v2h, v2gEff=v2g, capped=false;
+  if(v2h+v2g>1){const s=v2h+v2g;v2hEff=v2h/s;v2gEff=v2g/s;capped=true}
+  return {
+    sh,assign:$('assign').value,cos:+$('cos').value/100,limit:+$('limit').value/100,
+    cv:+$('cv').value/100,z:+$('z').value/10,kc:+$('kc').value/100,kpv:+$('kpv').value/100,pev:+$('pev').value||7.4,
+    cons:+$('cons').value/100,pvMult:+$('pv').value/100,evMult:+$('ev').value/100,pvRatio:+$('pvr').value/100,
+    evShape:$('evs').value,fpvFallback:+$('fpv').value||2700,
+    evKey:(y&&sc)?(y+'_'+sc):'',evLabel:(y&&sc)?(y+' '+sc):'baseline',
+    dsoFlt:$('dso_flt').value,
+    v2h,v2g,v2hEff,v2gEff,capped,
+    aEve:+$('aeve').value/100,aDay:+$('aday').value/100,
+    pbi:+$('pbi').value||7.4,eRes:+$('eres').value||15,eta:+$('eta').value/100
+  };
+}
+function showVals(){
+  const P=params();
+  for(const k of CLASSES)$('v_sh'+k).textContent=Math.round(P.sh[k]*100)+'%';
+  $('v_cos').textContent=P.cos.toFixed(2);
+  $('v_limit').textContent=Math.round(P.limit*100)+'%';
+  $('v_cv').textContent=P.cv.toFixed(2);
+  $('v_z').textContent=P.z.toFixed(1)+'\u03c3';
+  $('v_kc').textContent=P.kc.toFixed(2);
+  $('v_kpv').textContent=P.kpv.toFixed(2);
+  $('v_cons').textContent='\u00d7'+P.cons.toFixed(2);
+  $('v_pv').textContent='\u00d7'+P.pvMult.toFixed(2);
+  $('v_ev').textContent='\u00d7'+P.evMult.toFixed(2);
+  $('v_pvr').textContent=P.pvRatio.toFixed(2);
+  $('v_v2h').textContent=Math.round(P.v2hEff*100)+'%';
+  $('v_v2g').textContent=Math.round(P.v2gEff*100)+'%';
+  $('v_aeve').textContent=Math.round(P.aEve*100)+'%';
+  $('v_aday').textContent=Math.round(P.aDay*100)+'%';
+  $('v_eta').textContent=Math.round(P.eta*100)+'%';
+  $('flex_note').textContent=P.capped
+    ? `V2H + V2G exceeded 100% \u2014 normalised to ${Math.round(P.v2hEff*100)}% V2H / ${Math.round(P.v2gEff*100)}% V2G of home EVs.`
+    : `V2H offsets own home load only; V2G shares across the transformer. Discharged energy recharges 00\u201306h (\u03b7=${Math.round(P.eta*100)}%).`;
+  $('active_pill').textContent=`${P.evLabel} \u00b7 ${P.dsoFlt==='ALL'?'All DSOs':P.dsoFlt} \u00b7 V2H ${Math.round(P.v2hEff*100)}% / V2G ${Math.round(P.v2gEff*100)}%`;
+}
+
+let timer=null,runId=0;
+function go(){clearTimeout(timer);timer=setTimeout(run,180)}
+async function run(){
+  showVals();if(!MASTER||!NEDU)return;
+  const id=++runId,P=params();
+  const B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),N:NEDU.N};
+  const maxhps=+$('maxhps').value||Infinity,exS=$('exSus').checked;
+  const dropped={excl:0,sus:0,dso:0,nodata:0,hps:0};ROWS=[];ROW_MAP=new Map();
+  let i=0;const t0=performance.now();
+  const elig=[];
+  for(const r of MASTER){
+    if(P.dsoFlt!=='ALL'&&r.dso!==P.dsoFlt){dropped.dso++;continue}
+    if(r.rel==='EXCLUDE'){dropped.excl++;continue}
+    if(exS&&r.rel==='SUSPECT'){dropped.sus++;continue}
+    if(!validDistrict(r)){dropped.nodata++;continue}
+    const hps=r.hh/r.S;if(hps>maxhps){dropped.hps++;continue}
+    elig.push({id:r.code,r,S:r.S,hps});
+  }
+  const alloc=allocate(elig,P.sh,P.assign);
+  for(const it of elig){
+    if(id!==runId)return;
+    const m=modelDistrict(it.r,P,B,alloc.get(it.id));
+    const row={r:it.r,m};
+    ROWS.push(row);ROW_MAP.set(it.r.code,row);
+    if(++i%200===0){log(`Modelling\u2026 ${i.toLocaleString()} / ${elig.length.toLocaleString()} districts`);await new Promise(x=>setTimeout(x,0))}
+  }
+  log(`Modelled ${ROWS.length.toLocaleString()} districts in ${((performance.now()-t0)/1000).toFixed(2)} s.\nDropped: ${dropped.dso} DSO, ${dropped.excl} EXCLUDE, ${dropped.sus} SUSPECT, ${dropped.nodata} no data, ${dropped.hps} >hh/st.`);
+  summarise(P);renderTable();drawMap();renderInfo(P);if(SEL)select(SEL,false);
+}
+
+const fmt=(v,d=0)=>isFinite(v)?v.toLocaleString('en-GB',{maximumFractionDigits:d,minimumFractionDigits:d}):'';
+
+function summarise(P){
+  let S=0,hh=0,oI=0,oE=0,oA=0,o100=0,exI=0,exE=0,boA=0,bexI=0,bexE=0;
+  const arch={},dsoMap={},cls={250:{n:0,nA:0,n100:0,hh:0},400:{n:0,nA:0,n100:0,hh:0},630:{n:0,nA:0,n100:0,hh:0}};
+  for(const {r,m} of ROWS){
+    S+=m.S;hh+=r.hh;oI+=m.oI;oE+=m.oE;oA+=m.oA;o100+=m.oA100;exI+=m.exI;exE+=m.exE;
+    boA+=m.boA;bexI+=m.bexI;bexE+=m.bexE;
+    const a=archetype(r.urb);
+    const oa=arch[a]||(arch[a]={d:0,S:0,hh:0,oI:0,oE:0,oA:0,boA:0,o100:0,exI:0,exE:0});
+    oa.d++;oa.S+=m.S;oa.hh+=r.hh;oa.oI+=m.oI;oa.oE+=m.oE;oa.oA+=m.oA;oa.boA+=m.boA;oa.o100+=m.oA100;oa.exI+=m.exI;oa.exE+=m.exE;
+    const dk=r.dso||'Unknown';
+    const od=dsoMap[dk]||(dsoMap[dk]={d:0,S:0,hh:0,oI:0,oE:0,oA:0,boA:0,o100:0,exI:0,exE:0});
+    od.d++;od.S+=m.S;od.hh+=r.hh;od.oI+=m.oI;od.oE+=m.oE;od.oA+=m.oA;od.boA+=m.boA;od.o100+=m.oA100;od.exI+=m.exI;od.exE+=m.exE;
+    for(const k of CLASSES){const c=m.cls[k];cls[k].n+=c.n;cls[k].nA+=c.nA;cls[k].n100+=c.n100;cls[k].hh+=m.hps*c.n}
+  }
+  const lim=Math.round(P.limit*100);
+  const flexActive=(P.v2hEff+P.v2gEff)>0;
+  const dSt=oA-boA, dStPct=boA>0?(dSt/boA*100):0;
+  const dExI=(exI-bexI)/1000, dExE=(exE-bexE)/1000;
+  const deltaBadge=(val,unit,pct)=>{
+    if(!flexActive || Math.abs(val)<0.05)return '';
+    const cls=val<0?'good':'bad';
+    return `<span class="delta ${cls}">${val<0?'\u2193':'\u2191'} ${fmt(Math.abs(val),unit==='MW'?1:0)} ${unit}${pct!==undefined?' ('+fmt(Math.abs(pct),1)+'%)':''}</span>`;
+  };
+  const cards=[
+    {lbl:'Scope',val:fmt(ROWS.length)+' districts',sub:`${fmt(hh)} hh \u00b7 ${fmt(S)} stations`},
+    {lbl:`Overloaded (>${lim}%)`,val:S?`${fmt(oA)} (${fmt(oA/S*100,1)}%)`:'0',bad:oA>0,sub:`${fmt(oI)} imp \u00b7 ${fmt(oE)} exp ${deltaBadge(dSt,'st',dStPct)}`},
+    {lbl:'Critical (>100%)',val:S?`${fmt(o100)} (${fmt(o100/S*100,1)}%)`:'0',bad:o100>0,sub:`of ${fmt(S)} total stations`},
+    {lbl:`Excess Import >${lim}%`,val:fmt(exI/1000,1)+' MW',sub:flexActive?`base ${fmt(bexI/1000,1)} MW ${deltaBadge(dExI,'MW')}`:'Evening / winter peak'},
+    {lbl:`Excess Feed-in >${lim}%`,val:fmt(exE/1000,1)+' MW',sub:flexActive?`base ${fmt(bexE/1000,1)} MW ${deltaBadge(dExE,'MW')}`:'Midday solar peak'}
+  ];
+  $('cards').innerHTML=cards.map(c=>`<div class="card ${c.bad?'bad':''}"><div class="card-lbl">${c.lbl}</div><div class="card-val">${c.val}</div><div class="card-sub">${c.sub}</div></div>`).join('');
+
+  const mkTbl=(obj,firstCol)=>`<div class="scroll"><table><tr><th class="l">${firstCol}</th><th>Districts</th><th>Households</th><th>Stations</th><th>Above ${lim}%</th><th>%</th><th>Relieved (V2G/H)</th><th>Import</th><th>Feed-in</th><th>Above 100%</th><th>Excess Imp (MW)</th><th>Excess Exp (MW)</th></tr>`+
+    Object.entries(obj).sort((a,b)=>b[1].S-a[1].S).map(([k,o])=>`<tr><td class="l"><b>${k}</b></td><td>${fmt(o.d)}</td><td>${fmt(o.hh)}</td><td>${fmt(o.S)}</td><td>${fmt(o.oA)}</td><td>${o.S?fmt(o.oA/o.S*100,1):'0.0'}%</td><td>${fmt(Math.max(0,o.boA-o.oA))}</td><td>${fmt(o.oI)}</td><td>${fmt(o.oE)}</td><td>${fmt(o.o100)}</td><td>${fmt(o.exI/1000,1)}</td><td>${fmt(o.exE/1000,1)}</td></tr>`).join('')+'</table></div>';
+  $('archt').innerHTML=mkTbl(arch,'Archetype');
+  $('dsot').innerHTML=mkTbl(dsoMap,'DSO Territory');
+  $('clst').innerHTML=`<div class="scroll"><table><tr><th class="l">Transformer Class</th><th>Stations Assigned</th><th>Mean hh/station</th><th>Above ${lim}%</th><th>% of Class</th><th>Above 100%</th><th>% of Class</th></tr>`+
+    CLASSES.map(k=>{const o=cls[k];return `<tr><td class="l"><b>${k} kVA</b></td><td>${fmt(o.n)}</td><td>${o.n>0?fmt(o.hh/o.n,1):''}</td><td>${fmt(o.nA)}</td><td>${o.n>0?fmt(o.nA/o.n*100,1)+'%':''}</td><td>${fmt(o.n100)}</td><td>${o.n>0?fmt(o.n100/o.n*100,1)+'%':''}</td></tr>`}).join('')+'</table></div>';
+}
+
+const COLS=[
+  ['code','Code',1],['name','District',1],['mun','Municipality',1],['dso','DSO',1],['rel','QA',1],
+  ['hh','Households',0],['S','Stations',0],['hps','hh/st',0],['cp','Home EVs',0],['pv','PV %',0],
+  ['imp','Peak Imp (kW)',0],['exp','Peak Exp (kW)',0],['uI','Imp %',0],['uE','Exp %',0],
+  ['oA','>Limit',0],['relv','Relieved',0],['o100','>100%',0],['dir','Binding',1],['reason','QA Reason',1]
+];
+function mixStr(m){return CLASSES.filter(k=>m.sh[k]>0.005).map(k=>`${k}:${Math.round(m.sh[k]*100)}%`).join(' ')}
+function rowVal(x,k){
+  const {r,m}=x;
+  switch(k){
+    case 'code':return r.code;case 'name':return r.name;case 'mun':return r.mun;case 'dso':return r.dso;case 'rel':return r.rel;
+    case 'hh':return r.hh;case 'S':return m.S;case 'hps':return m.hps;case 'cp':return m.cpHome;case 'pv':return m.p*100;
+    case 'imp':return m.impKW;case 'exp':return m.expKW;case 'uI':return m.uImp;case 'uE':return m.uExp;
+    case 'oA':return m.oA;case 'relv':return m.relieved;case 'o100':return m.oA100;case 'dir':return m.dir;case 'reason':return r.reason;
+  }
+}
+function renderTable(){
+  const q=$('q').value.toLowerCase(),oo=$('onlyo').checked,os=$('onlys').checked;
+  let rows=ROWS.filter(x=>(!oo||x.m.oA>0.005)&&(!os||x.r.rel==='SUSPECT')&&(!q||(x.r.code+' '+x.r.name+' '+x.r.mun+' '+x.r.dso+' '+x.r.reason).toLowerCase().includes(q)));
+  rows=rows.slice().sort((a,b)=>{const va=rowVal(a,sortKey),vb=rowVal(b,sortKey);return (typeof va==='number'&&typeof vb==='number'?va-vb:String(va).localeCompare(String(vb)))*sortDir});
+  const shown=rows.slice(0,800);
+  $('tbl').innerHTML='<table><tr>'+COLS.map(c=>`<th class="${c[2]?'l':''}" data-k="${c[0]}">${c[1]}${sortKey===c[0]?(sortDir>0?' \u25b2':' \u25bc'):''}</th>`).join('')+'</tr>'+
+    shown.map(x=>`<tr class="click ${SEL===x.r.code?'sel':''}" data-c="${x.r.code}">`+COLS.map(c=>{
+      const v=rowVal(x,c[0]);
+      if(c[0]==='rel')return `<td class="l"><span class="badge badge-${v}">${v}</span></td>`;
+      return `<td class="${c[2]?'l':''}">${typeof v==='number'?fmt(v,(c[0]==='oA'||c[0]==='relv'||c[0]==='o100')?1:0):v}</td>`;
+    }).join('')+'</tr>').join('')+'</table>'+(rows.length>800?`<div style="padding:6px 8px;font-size:11px;color:var(--muted)">Showing top 800 of ${rows.length.toLocaleString()} districts. Use filter or CSV export for all rows.</div>`:'');
+  $('tbl').querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=-1}renderTable()});
+  $('tbl').querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>select(tr.dataset.c,true));
+}
+$('q').oninput=renderTable;$('onlyo').onchange=renderTable;$('onlys').onchange=renderTable;
+
+function showTab(t){
+  for(const x of ['map','list','arch','info'])$('t_'+x).style.display=x===t?'':'none';
+  $('map_metric_wrap').style.display=t==='map'?'flex':'none';
+  document.querySelectorAll('.tabs button[data-t]').forEach(b=>b.classList.toggle('act',b.dataset.t===t));
+  if(t==='map')drawMap();
+}
+document.querySelectorAll('.tabs button[data-t]').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+
+function renderInfo(P){
+  $('infot').innerHTML=`
+  <h4>1. Core Load &amp; Diversity Model</h4>
+  <ol>
+    <li><b>Base profiles:</b> Official 2027 Energiedatawijzer quarter-hour fractions (<code>AZI_A</code> non-PV consumption, <code>AMI_A</code> PV-home consumption, <code>AMI_I</code> PV feed-in) scaled by CBS KWB 2024 district annual averages.</li>
+    <li><b>EV demand:</b> ElaadNL district home charging (<code>elec_MWh_thuis_{year}_{scenario}</code>, currently <b>${P.evLabel}</b>) distributed across the selected daily charging shape.</li>
+    <li><b>Diversity &amp; dispersion:</b> Station peak at quarter-hour <i>t</i> is <code>n&middot;&mu;(t) + z&middot;&radic;n&middot;&sigma;(t)</code>, evaluated across 41 lognormal quantiles of households-per-station (CV=${P.cv.toFixed(2)}) and assigned 250/400/630 kVA classes.</li>
+  </ol>
+  <h4>2. V2H &amp; V2G Flexibility Dispatch</h4>
+  <ul>
+    <li><b>Eligible fleet:</b> Anchored to ElaadNL home charge points (<code>laadpunten_thuis</code>) per district for the chosen year and scenario.</li>
+    <li><b>V2H (behind-the-meter):</b> Discharges during evening peak (17:00&ndash;22:00) only up to the EV owner's own net household import, and soaks own PV export during midday (10:00&ndash;16:00).</li>
+    <li><b>V2G (grid-interactive):</b> Can additionally export to shave neighbours' evening peaks and soak neighbours' midday PV surplus on the same transformer, bounded by bidirectional power (<b>${P.pbi} kW</b>) and plug-in availability (evening <b>${Math.round(P.aEve*100)}%</b>, midday <b>${Math.round(P.aDay*100)}%</b>).</li>
+    <li><b>Energy balance &amp; rebound:</b> Daily discharge and soaking are capped at <b>${P.eRes} kWh/EV/day</b>. Energy discharged in the evening is recharged evenly overnight (00:00&ndash;06:00) divided by round-trip efficiency (<b>&eta;=${Math.round(P.eta*100)}%</b>), explicitly surfacing potential night rebound peaks.</li>
+  </ul>
+  <h4>3. Key Simplifications</h4>
+  <ul>
+    <li>Single-node thermal transformer model (no LV cable impedance or voltage-rise limits yet).</li>
+    <li>Diversity standard deviation <code>&sigma;(t)</code> is kept at baseline levels under V2G/V2H (conservative: shifts the mean load without over-promising variance reduction).</li>
+    <li>Non-Enexis DSO open layers do not separate private MV customer stations from public MV/LV transformers; districts with extreme ratios are flagged <code>SUSPECT</code> for review via <code>config/district_overrides.csv</code>.</li>
+  </ul>`;
+}
+
+function select(code,scroll){
+  SEL=code;const x=ROW_MAP.get(code);renderTable();if(!x)return;
+  const {r,m}=x;$('selbox').style.display='';
+  $('seltitle').textContent=`${r.code} \u00b7 ${r.name} (${r.mun})`;
+  $('seltags').innerHTML=`<span class="tag">${r.dso||'Unknown DSO'}</span><span class="tag">${archetype(r.urb)}</span><span class="badge badge-${r.rel}">${r.rel}</span><span class="tag">Mix: ${mixStr(m)}</span>`;
+  $('selnote').innerHTML=(r.reason&&r.reason!=='ok')||r.note?`<div class="note-banner"><b>QA / Investigation:</b> ${r.reason}${r.note?' \u2014 '+r.note:''}</div>`:'';
+  const impDelta=m.flexOn?` (base ${fmt(m.bImpKW)} kW)`:'';
+  const expDelta=m.flexOn?` (base ${fmt(m.bExpKW)} kW)`:'';
+  $('selstats').innerHTML=[
+    {k:'Households / Stations',v:`${fmt(r.hh)} / ${fmt(m.S)} (${fmt(m.hps,1)} hh/st)`},
+    {k:'Solar PV &amp; Home EVs',v:`PV ${fmt(m.p*100,1)}%${m.pvEst?' (est)':''} \u00b7 ${fmt(m.cpHome)} home EVs`},
+    {k:'Peak Import (avg st + z\u00b7\u03c3)',v:`${fmt(m.impKW)} kW (${fmt(m.uImp)}%)${impDelta}`},
+    {k:'Peak Feed-in (avg st + z\u00b7\u03c3)',v:`${fmt(m.expKW)} kW (${fmt(m.uExp)}%)${expDelta}`},
+    {k:'Overloaded Stations',v:`${fmt(m.oA,1)} / ${fmt(m.S)} (${m.flexOn?'relieved '+fmt(m.relieved,1):'base'})`}
+  ].map(s=>`<div class="mini-stat"><small>${s.k}</small><b>${s.v}</b></div>`).join('');
+
+  const P=params(),B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),N:NEDU.N};
+  const dImp=Math.floor(m.tImp/96), dExp=Math.floor(m.tExp/96);
+  const simI=simulateDay(m,P,B,dImp), simE=simulateDay(m,P,B,dExp);
+  drawChart($('ch1'),`Peak Import Day (${tLabel(dImp*96,NEDU.N).slice(0,5)})`,simI.baseMean,simI.flexMean,simI.flexEnv.map(v=>v.imp),P,m);
+  drawChart($('ch2'),`Peak Feed-in Day (${tLabel(dExp*96,NEDU.N).slice(0,5)})`,simE.baseMean,simE.flexMean,simE.flexEnv.map(v=>v.exp),P,m);
+  if(scroll&&POLYS&&$('t_map').style.display!=='none')zoomTo(code);
+}
+$('btn_zoom').onclick=()=>{if(SEL&&POLYS){showTab('map');zoomTo(SEL)}};
+
+const CCOL={250:'#0284c7',400:'#d97706',630:'#dc2626'};
+function drawChart(cv,title,base,mean,env,P,m){
+  const dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth||420,H=240;
+  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,W,H);
+  const L=46,R=12,T=28,Bt=26;
+  const used=CLASSES.filter(k=>m.sh[k]>0.01);
+  const mxcap=Math.max(...used.map(k=>k*P.cos));
+  const hi=Math.max(...base,...mean,...env,mxcap*1.05);
+  const lo=Math.min(...base,...mean,...env,-mxcap*1.05);
+  const X=s=>L+(W-L-R)*s/95, Y=v=>T+(H-T-Bt)*(1-(v-lo)/(hi-lo));
+
+  if(m.flexOn){
+    g.fillStyle='rgba(250, 204, 21, 0.09)';g.fillRect(X(40),T,X(64)-X(40),H-T-Bt);
+    g.fillStyle='rgba(13, 148, 136, 0.09)';g.fillRect(X(68),T,X(88)-X(68),H-T-Bt);
+  }
+  g.strokeStyle='#e2e8f0';g.lineWidth=1;g.beginPath();
+  for(let h=0;h<=24;h+=6){const x=X(h*4);g.moveTo(x,T);g.lineTo(x,H-Bt);g.fillStyle='#64748b';g.font='10.5px sans-serif';g.fillText(h+'h',x-7,H-9)}
+  g.stroke();
+  g.strokeStyle='#94a3b8';g.beginPath();g.moveTo(L,Y(0));g.lineTo(W-R,Y(0));g.stroke();
+
+  g.setLineDash([4,4]);
+  used.forEach(k=>{
+    const c=k*P.cos*P.limit;g.strokeStyle=CCOL[k];g.fillStyle=CCOL[k];
+    [c,-c].forEach(v=>{g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-R,Y(v));g.stroke()});
+    g.font='10px sans-serif';g.fillText(k+' kVA lim',W-R-56,Y(c)-3);
+  });
+  g.setLineDash([]);
+
+  if(m.flexOn){
+    g.strokeStyle='#94a3b8';g.lineWidth=1.5;g.setLineDash([3,3]);
+    g.beginPath();base.forEach((v,s)=>s?g.lineTo(X(s),Y(v)):g.moveTo(X(s),Y(v)));g.stroke();
+    g.setLineDash([]);
+  }
+  g.strokeStyle='#dc2626';g.lineWidth=1.4;
+  g.beginPath();env.forEach((v,s)=>s?g.lineTo(X(s),Y(v)):g.moveTo(X(s),Y(v)));g.stroke();
+  g.strokeStyle=m.flexOn?'#0d9488':'#0f4c81';g.lineWidth=2.2;
+  g.beginPath();mean.forEach((v,s)=>s?g.lineTo(X(s),Y(v)):g.moveTo(X(s),Y(v)));g.stroke();
+
+  g.fillStyle='#64748b';g.font='10.5px sans-serif';
+  [lo,0,hi].forEach(v=>g.fillText(Math.round(v)+' kW',2,Y(v)+4));
+  g.fillStyle='#0f172a';g.font='600 12px sans-serif';g.fillText(title,L,14);
+  g.font='10.5px sans-serif';
+  let lx=W-R-175;
+  if(m.flexOn){g.fillStyle='#64748b';g.fillText('--- base',lx-50,14)}
+  g.fillStyle=m.flexOn?'#0d9488':'#0f4c81';g.fillText('\u2014 mean'+(m.flexOn?' (flex)':''),lx,14);
+  g.fillStyle='#dc2626';g.fillText('\u2014 mean\u00b1z\u03c3',lx+92,14);
+}
+
+const cv=$('map'),ctx=cv.getContext('2d'),tip=$('tip');
+let drag=null,moved=0;const K=Math.cos(52.1*Math.PI/180);
+function fit(){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const P of POLYS){if(P.minx<a)a=P.minx;if(P.miny<b)b=P.miny;if(P.maxx>c)c=P.maxx;if(P.maxy>d)d=P.maxy}return {cx:(a+c)/2,cy:(b+d)/2,s:Math.min(cv.clientWidth/((c-a)*K),490/(d-b))*0.94}}
+const toX=x=>(x-view.cx)*K*view.s+cv.clientWidth/2,toY=y=>-(y-view.cy)*view.s+245;
+
+function metricVal(x){
+  const k=$('metric').value;
+  if(k==='share')return x.m.S>0?x.m.oA/x.m.S*100:0;
+  if(k==='relieved')return x.m.S>0?x.m.relieved/x.m.S*100:0;
+  if(k==='uimp')return x.m.uImp;
+  if(k==='uexp')return x.m.uExp;
+  if(k==='cls')return x.m.main;
+  return x.m.hps;
+}
+const BREAKS={share:[0.5,10,30,60],relieved:[0.5,5,15,35],uimp:[50,80,100,150],uexp:[50,80,100,150],hps:[50,100,200,400]};
+const RAMP_RISK=['#22c55e','#a3e635','#facc15','#f97316','#b91c1c'];
+const RAMP_FLEX=['#e2e8f0','#99f6e4','#2dd4bf','#0d9488','#115e59'];
+function colorOf(v,k){
+  if(k==='cls')return CCOL[v];
+  const b=BREAKS[k],ramp=k==='relieved'?RAMP_FLEX:RAMP_RISK;
+  let i=0;while(i<b.length&&v>=b[i])i++;return ramp[i];
+}
+let raf=0;function drawMap(){cancelAnimationFrame(raf);raf=requestAnimationFrame(doDraw)}
+function doDraw(){
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth||900,H=490;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const k=$('metric').value,b=BREAKS[k],ramp=k==='relieved'?RAMP_FLEX:RAMP_RISK;
+  $('leg').innerHTML=(k==='cls'
+    ? CLASSES.map(c=>`<span class="legend-item"><span class="swatch" style="background:${CCOL[c]}"></span>${c} kVA</span>`).join('')
+    : ramp.map((c,i)=>`<span class="legend-item"><span class="swatch" style="background:${c}"></span>${i===0?'<'+b[0]:i===b.length?'\u2265'+b[i-1]:b[i-1]+'\u2013'+b[i]}</span>`).join(''))
+    +'<span class="legend-item"><span class="swatch" style="background:#cbd5e1"></span>Not modelled</span>';
+  if(!POLYS){
+    ctx.fillStyle='#475569';ctx.font='14px system-ui,sans-serif';
+    ctx.fillText('Drop pdok_wijken_2024_simple.geojson in Section 1 to view the interactive district map.',24,38);
+    return;
+  }
+  if(!view)view=fit();
+  for(const P of POLYS){
+    const x0=toX(P.minx),x1=toX(P.maxx),y1=toY(P.miny),y0=toY(P.maxy);
+    if(x1<0||x0>W||y1<0||y0>H)continue;
+    const row=ROW_MAP.get(P.code);
+    ctx.fillStyle=row===undefined?'#cbd5e1':colorOf(metricVal(row),k);
+    if(x1-x0<1.2&&y1-y0<1.2){ctx.fillRect(x0,y0,1.5,1.5);continue}
+    ctx.beginPath();
+    for(let s=0;s<P.parts.length-1;s++){
+      let lx=-1e9,ly=-1e9;
+      for(let q=P.parts[s];q<P.parts[s+1];q++){
+        const x=toX(P.xs[q]),y=toY(P.ys[q]);
+        if(q>P.parts[s]&&Math.abs(x-lx)<0.6&&Math.abs(y-ly)<0.6)continue;
+        q===P.parts[s]?ctx.moveTo(x,y):ctx.lineTo(x,y);lx=x;ly=y;
+      }
+      ctx.closePath();
+    }
+    ctx.fill('evenodd');
+    ctx.lineWidth=SEL&&P.code===SEL?2.2:0.35;
+    ctx.strokeStyle=SEL&&P.code===SEL?'#0f4c81':'rgba(15,23,42,0.35)';
+    ctx.stroke();
+  }
+}
+function zoomTo(code){
+  const ps=POLYS.filter(p=>p.code===code);if(!ps.length)return;
+  let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const P of ps){a=Math.min(a,P.minx);b=Math.min(b,P.miny);c=Math.max(c,P.maxx);d=Math.max(d,P.maxy)}
+  view={cx:(a+c)/2,cy:(b+d)/2,s:Math.min(cv.clientWidth/((c-a)*K*1.7),490/((d-b)*1.7))};drawMap();
+}
+function hitTest(ox,oy){
+  if(!view||!POLYS)return null;
+  const lon=view.cx+(ox-cv.clientWidth/2)/(K*view.s),lat=view.cy-(oy-245)/view.s;
+  const l=GRID.get(Math.floor(lon/CELL)*100000+Math.floor(lat/CELL));if(!l)return null;
+  for(const i of l){const P=POLYS[i];if(lon>=P.minx&&lon<=P.maxx&&lat>=P.miny&&lat<=P.maxy&&pip(P,lon,lat))return P.code}
+  return null;
+}
+$('metric').onchange=drawMap;
+$('z_in').onclick=()=>{if(view){view.s*=1.35;drawMap()}};
+$('z_out').onclick=()=>{if(view){view.s*=0.74;drawMap()}};
+$('z_rst').onclick=()=>{if(POLYS){view=fit();drawMap()}};
+cv.onmousedown=e=>{drag=[e.offsetX,e.offsetY];moved=0};
+window.onmouseup=()=>{drag=null};
+cv.onmouseleave=()=>{tip.style.display='none'};
+cv.onmousemove=e=>{
+  if(drag&&view){
+    const dx=e.offsetX-drag[0],dy=e.offsetY-drag[1];moved+=Math.abs(dx)+Math.abs(dy);
+    view.cx-=dx/(K*view.s);view.cy+=dy/view.s;drag=[e.offsetX,e.offsetY];tip.style.display='none';drawMap();return;
+  }
+  const code=hitTest(e.offsetX,e.offsetY);
+  if(!code){tip.style.display='none';return}
+  const x=ROW_MAP.get(code);
+  if(!x){tip.style.display='block';tip.style.left=(e.offsetX+12)+'px';tip.style.top=(e.offsetY+12)+'px';tip.innerHTML=`<b>${code}</b><br>Not in active filter`;return}
+  const m=x.m;
+  tip.style.display='block';tip.style.left=Math.min(e.offsetX+12,cv.clientWidth-230)+'px';tip.style.top=(e.offsetY+12)+'px';
+  tip.innerHTML=`<b>${x.r.name}</b> (${x.r.mun})<br>${x.r.dso} \u00b7 ${fmt(m.hps,0)} hh/st \u00b7 ${fmt(m.S)} st<br>Overloaded: <b>${fmt(m.oA,1)}</b> (${fmt(m.S?m.oA/m.S*100:0,1)}%)${m.flexOn?' \u00b7 Relieved: '+fmt(m.relieved,1):''}`;
+};
+cv.onwheel=e=>{
+  if(!view)return;e.preventDefault();
+  const f=e.deltaY<0?1.25:0.8,mx=e.offsetX,my=e.offsetY;
+  const lon=view.cx+(mx-cv.clientWidth/2)/(K*view.s),lat=view.cy-(my-245)/view.s;
+  view.s*=f;view.cx=lon-(mx-cv.clientWidth/2)/(K*view.s);view.cy=lat+(my-245)/view.s;drawMap();
+};
+cv.onclick=e=>{if(moved>5)return;const code=hitTest(e.offsetX,e.offsetY);if(code&&ROW_MAP.has(code)){select(code,false);drawMap()}};
+window.onresize=drawMap;
+
+$('csv').onclick=()=>{
+  if(!ROWS.length)return;
+  const q=v=>{v=String(v??'');return /[",\n;]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const lines=[COLS.map(c=>c[1]).join(';'),...ROWS.map(x=>COLS.map(c=>{const v=rowVal(x,c[0]);return q(typeof v==='number'?String(+v.toFixed(3)).replace('.',','):v)}).join(';'))];
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='lv_grid_flex_results_v4.csv';a.click();
+};
+for(const id of ['ev_year','ev_scen','dso_flt','v2h','v2g','aeve','aday','pbi','eres','eta','sh250','sh400','sh630','assign','cos','limit','cv','z','kc','kpv','pev','cons','pv','ev','pvr','evs','fpv','exSus','maxhps']){
+  $(id).oninput=()=>{showVals();go()};
+}
+for(const [d,f,fn,multi] of [['d_m','f_m',loadMaster],['d_n','f_n',loadNedu],['d_s','f_s',loadShape,true]]){
+  const give=fl=>fl[0]&&(multi?fn(fl):fn(fl[0]));$(f).onchange=e=>give(e.target.files);
+  $(d).ondragover=e=>{e.preventDefault()};$(d).ondrop=e=>{e.preventDefault();give(e.dataTransfer.files)};
+}
+showVals();
+
+async function autoLoadDefaults(){
+  if(location.protocol==='file:'){
+    log('Opened via file:// (browser blocks auto-fetch). Drop the 3 files above, or open via GitHub Pages / local HTTP server to auto-load.');
+    return;
+  }
+  log('Auto-loading default datasets from app/data/...');
+  try {
+    const [rm, rn, rs] = await Promise.all([
+      fetch('./data/district_master_2024.xlsx'),
+      fetch('./data/nedu_2027_e1.csv'),
+      fetch('./data/pdok_wijken_2024_simple.geojson')
+    ]);
+    if(rm.ok){
+      setDrop('d_m','s_m',false,'Loading default master...');
+      MASTER=parseMaster(await parseXlsx(await rm.arrayBuffer(),'districts'));
+      populateMasterDropdowns();
+      setDrop('d_m','s_m',true,`Default: ${MASTER.length.toLocaleString()} districts (${EV_YEARS.length} yrs x ${EV_SCENS.length} scen)`);
+    }
+    if(rn.ok){
+      setDrop('d_n','s_n',false,'Loading default NEDU 2027...');
+      NEDU_CSV_CACHE=parseNeduCsvAll(await rn.text());
+      const avail=Object.keys(NEDU_CSV_CACHE);
+      $('nedu_cat').innerHTML=avail.map(c=>`<option value="${c}">${c}</option>`).join('');
+      $('nedu_cat').value=avail.includes('E1A')?'E1A':avail[0];
+      NEDU=NEDU_CSV_CACHE[$('nedu_cat').value];
+      setDrop('d_n','s_n',true,`Default CSV (${$('nedu_cat').value}) - ${NEDU.N.toLocaleString()} steps`);
+    }
+    if(rs.ok){
+      setDrop('d_s','s_s',false,'Loading default map...');
+      const g=geoToShp(await rs.json());
+      window._shape={shp:g.shp,db:g.db,prj:''};
+      $('s_code').innerHTML=g.db.fields.map((f,i)=>`<option value="${i}">${f}</option>`).join('');
+      const gi=g.db.fields.findIndex(f=>/^(wk_?code|wijkcode|district_code|statcode)/i.test(f));
+      if(gi>=0)$('s_code').value=gi;
+      setDrop('d_s','s_s',true,`Default: ${g.shp.length.toLocaleString()} district polygons`);
+      buildPolys();
+    }
+    if(MASTER&&NEDU) go();
+    else drawMap();
+  } catch(e){
+    log('Could not auto-load defaults ('+e.message+'). Drop files manually above.');
+  }
+}
+autoLoadDefaults();
+</script>
+</body>
+</html>
