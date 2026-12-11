@@ -1,19 +1,57 @@
-# ============================================================
-# NL LV Grid Congestion - Data Pipeline Configuration
-# ============================================================
-# Use forward slashes (/) even on Windows to avoid YAML escaping issues.
-
 cbs:
-  # Switch between 2025 (86165NED) and 2024 (85984NED) if ElaadNL codes match an earlier year
   year: 2024
   tables:
-    2024: "85984NED"
-    2025: "86165NED"
-  pdok_atom_url_template: "https://service.pdok.nl/cbs/wijkenbuurten/{year}/atom/index.xml"
-
+    2024: 85984NED
+    2025: 86165NED
+  pdok_atom_url_template: https://service.pdok.nl/cbs/wijkenbuurten/{year}/atom/index.xml
 elaadnl:
-  # Point directly to your 6 GB CSV in OneDrive (read-only; Snakemake will not modify it)
-  raw_csv: "data/raw/outlook_mobiliteit_volledige_dataset_2026-10-16.csv"
-  years: [2025, 2026, 2030, 2035, 2040]
-  scenarios: ["laag", "midden", "hoog"]
-  modalities: ["car_bev"]
+  raw_csv: data/raw/outlook_mobiliteit_volledige_dataset_2026-10-16.csv
+  years:
+  - 2025
+  - 2026
+  - 2030
+  - 2035
+  - 2040
+  scenarios:
+  - laag
+  - midden
+  - hoog
+  modalities:
+  - car_bev
+dso:
+  liander:
+    feature_layer_url: https://services1.arcgis.com/v6W5HAVrpgSg3vts/arcgis/rest/services/Liander_Open_Data_Elektra/FeatureServer/642
+    page_size: 2000
+  enexis:
+    wfs_url: https://opendata.enexis.nl/geoserver/wfs
+    layer_name: Enexis_Opendata:asm_e_lv_station
+    audit_layers:
+    - Enexis_Opendata:asm_e_mv_station
+    - Enexis_Opendata:asm_e_lv_station
+    - Enexis_Opendata:poi_e_station
+    page_size: 10000
+    allowed_omschrijving:
+    - Netstation
+    - Klantstation met medegebruik
+    allowed_status:
+    - functional
+  stedin:
+    sources:
+    - name: stedin_main
+      url: https://www.stedin.net/-/media/project/online/files/zakelijk/branches/liggingsdata/middenlaagspanningsstations.zip?rev=21023ccb5ce64d92b85188d9c67cb3b8
+      shp_match: middenlaagspanningsstations
+    - name: stedin_zeeland
+      url: https://www.stedin.net/-/media/project/online/files/zakelijk/open-data/open_data_basisgegevens_elektriciteitsnet_zeeland.zip?rev=-1
+      shp_match: ms_ls_station
+  coteq:
+    sources:
+    - name: coteq_msls
+      url: https://stimmt-coteqnetbeheer.ams3.cdn.digitaloceanspaces.com/web-uploads/Documenten/Open-data/Coteq_Assets_Elektriciteit_2026_01.zip
+      shp_match: msls
+  westland:
+    sources:
+    - name: westland_ms
+      url: https://westlandinfra.nl/wp-content/uploads/2026/08/Westland_Infra_MS_Station.zip
+      shp_match: ms_station
+  spatial_join:
+    nearest_fallback_max_m: 100.0
