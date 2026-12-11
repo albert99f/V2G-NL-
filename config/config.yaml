@@ -55,3 +55,15 @@ dso:
       shp_match: ms_station
   spatial_join:
     nearest_fallback_max_m: 100.0
+master:
+  default_ev_year: 2026
+  default_ev_scenario: midden
+  default_ev_modality: car_bev
+  overrides_csv: config/district_overrides.csv
+  map_simplify_tolerance_m: 25.0
+  reliability:
+    min_households_exclude: 10
+    suspect_max_hh_per_station: 400.0
+    suspect_min_hh_per_station: 10.0
+    exclude_rendo_full: true
+    suspect_rendo_partial: true

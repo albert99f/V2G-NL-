@@ -5,6 +5,7 @@ CBS_YEAR = config["cbs"]["year"]
 include: "rules/elaadnl.smk"
 include: "rules/cbs_pdok.smk"
 include: "rules/dso_substations.smk"
+include: "rules/master.smk"
 
 rule all:
     input:
@@ -15,3 +16,7 @@ rule all:
         "data/processed/dso_substations_nl.gpkg",
         f"data/processed/district_substation_counts_{CBS_YEAR}.parquet",
         f"data/processed/qa_dso_substations_{CBS_YEAR}.txt",
+        f"data/processed/district_master_{CBS_YEAR}.parquet",
+        f"data/processed/district_master_{CBS_YEAR}.xlsx",
+        f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",
+        f"data/processed/qa_district_master_{CBS_YEAR}.txt",
