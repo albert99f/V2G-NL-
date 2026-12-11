@@ -1,10 +1,15 @@
 configfile: "config/config.yaml"
 
 CBS_YEAR = config["cbs"]["year"]
+NEDU_RAW_CSV = config.get("nedu", {}).get(
+    "raw_csv",
+    "data/raw/nedu/2027/Standaardprofielen elektriciteit 2027 versie 1.00.csv",
+)
 
 include: "rules/elaadnl.smk"
 include: "rules/cbs_pdok.smk"
 include: "rules/dso_substations.smk"
+include: "rules/kv_consumption.smk"
 include: "rules/master.smk"
 
 rule all:
@@ -16,7 +21,62 @@ rule all:
         "data/processed/dso_substations_nl.gpkg",
         f"data/processed/district_substation_counts_{CBS_YEAR}.parquet",
         f"data/processed/qa_dso_substations_{CBS_YEAR}.txt",
+        f"data/processed/district_kv_consumption_{CBS_YEAR}.parquet",
+        f"data/processed/qa_kv_consumption_{CBS_YEAR}.txt",
         f"data/processed/district_master_{CBS_YEAR}.parquet",
         f"data/processed/district_master_{CBS_YEAR}.xlsx",
         f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",
         f"data/processed/qa_district_master_{CBS_YEAR}.txt",
+
+
+rule publish_app_data:
+    input:
+        master_xlsx=f"data/processed/district_master_{CBS_YEAR}.xlsx",
+        simple_geojson=f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",
+        nedu_csv=NEDU_RAW_CSV,
+    output:
+        master_xlsx=f"app/data/district_master_{CBS_YEAR}.xlsx",
+        simple_geojson=f"app/data/pdok_wijken_{CBS_YEAR}_simple.geojson",
+        nedu_csv="app/data/nedu_2027_e1_e2.csv",
+    params:
+        nedu_categories=["E1A", "E1B", "E1C", "E2A", "E2B"],
+    run:
+        from pathlib import Path
+        import shutil
+
+        Path("app/data").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(input.master_xlsx, output.master_xlsx)
+        shutil.copyfile(input.simple_geojson, output.simple_geojson)
+
+        keep_cats = set(params.nedu_categories)
+        with open(input.nedu_csv, "r", encoding="utf-8-sig", newline="") as fin:
+            lines = fin.read().splitlines()
+
+        cat_idx = None
+        for i, line in enumerate(lines[:15]):
+            parts = line.split(";")
+            if len(parts) > 2 and parts[2].strip() == "Categoriecode":
+                cat_idx = i
+                break
+        if cat_idx is None:
+            raise ValueError(f"Could not find Categoriecode row in {input.nedu_csv}")
+
+        cat_parts = lines[cat_idx].split(";")
+        keep_cols = [0, 1, 2] + [
+            c for c in range(3, len(cat_parts)) if cat_parts[c].strip() in keep_cats
+        ]
+        if len(keep_cols) <= 3:
+            raise ValueError(f"No columns matched categories {sorted(keep_cats)}")
+
+        out_lines = []
+        for line in lines:
+            if not line.strip():
+                out_lines.append("")
+                continue
+            parts = line.split(";")
+            if len(parts) <= 3:
+                out_lines.append(line)
+            else:
+                out_lines.append(";".join(parts[c] for c in keep_cols if c < len(parts)))
+
+        Path(output.nedu_csv).write_text("\n".join(out_lines) + "\n", encoding="utf-8")

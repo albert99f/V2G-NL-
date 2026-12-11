@@ -60,6 +60,21 @@ rule fetch_dso_westland:
         "../scripts/fetch_dso_zip.py"
 
 
+IBIS_YEAR = config["industrial_estates"]["ibis_year"]
+
+
+rule fetch_industrial_estates:
+    output:
+        raw_zip=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.zip",
+        gpkg=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.gpkg",
+        meta=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.meta.json",
+    params:
+        url=config["industrial_estates"]["ibis_url"],
+        year=IBIS_YEAR,
+    script:
+        "../scripts/fetch_ibis_industrial.py"
+
+
 rule spatial_join_substations:
     input:
         dso_gpkgs=[
@@ -76,6 +91,8 @@ rule spatial_join_substations:
             "data/processed/dso/substations_coteq.meta.json",
             "data/processed/dso/substations_westland.meta.json",
         ],
+        industrial_estates=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.gpkg",
+        industrial_meta=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.meta.json",
         pdok=f"data/processed/pdok_wijken_{CBS_YEAR}.gpkg",
         cbs=f"data/processed/cbs_kwb_districts_{CBS_YEAR}.parquet",
         elaad="data/processed/elaadnl_districts.parquet",

@@ -2,6 +2,7 @@ rule build_district_master:
     input:
         cbs=f"data/processed/cbs_kwb_districts_{CBS_YEAR}.parquet",
         substations=f"data/processed/district_substation_counts_{CBS_YEAR}.parquet",
+        kv=f"data/processed/district_kv_consumption_{CBS_YEAR}.parquet",
         elaad="data/processed/elaadnl_districts.parquet",
         pdok=f"data/processed/pdok_wijken_{CBS_YEAR}.gpkg",
         overrides=config["master"]["overrides_csv"],

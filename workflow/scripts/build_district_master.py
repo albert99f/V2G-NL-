@@ -5,6 +5,7 @@ import pandas as pd
 
 cbs_path = snakemake.input.cbs
 sub_path = snakemake.input.substations
+kv_path = snakemake.input.kv
 elaad_path = snakemake.input.elaad
 pdok_path = snakemake.input.pdok
 overrides_path = snakemake.input.overrides
@@ -30,6 +31,8 @@ sub_cols = [
     "district_code",
     "dso_elaadnl",
     "n_substations_total",
+    "n_substations_public_est",
+    "n_substations_industrial_excluded",
     "n_substations_liander",
     "n_substations_enexis",
     "n_substations_stedin",
@@ -38,9 +41,14 @@ sub_cols = [
     "has_rendo_coverage_gap",
     "households_per_substation",
     "dwellings_per_substation",
+    "households_per_substation_raw",
 ]
 df = cbs.merge(sub[sub_cols], on="district_code", how="inner")
 assert len(df) == len(cbs), "Inner merge dropped districts!"
+
+kv_df = pd.read_parquet(kv_path)
+df = df.merge(kv_df, on="district_code", how="left")
+assert len(df) == len(cbs), "KV merge altered row count!"
 
 # 2. Load ElaadNL baseline + full year x scenario matrix
 con = duckdb.connect()
@@ -83,9 +91,9 @@ for src_col, prefix in metrics:
 wide_ev = pd.concat(wide_parts, axis=1).reset_index()
 df = df.merge(wide_ev, on="district_code", how="left")
 
-# 3. Compatibility aliases for transformer_loading_model_v3.html
+# 3. Compatibility aliases for browser LV grid model
 df["avg_electricity_consumption_kwh"] = df["avg_electricity_delivery_kwh"]
-df["substation_count_new"] = df["n_substations_total"]
+df["substation_count_new"] = df["n_substations_public_est"]
 
 # 4. Classify reliability & investigation flags
 min_hh = float(rel_cfg["min_households_exclude"])
@@ -100,7 +108,8 @@ auto_notes = []
 
 for _, r in df.iterrows():
     hh = r["households_total"]
-    st = r["n_substations_total"]
+    st = r["n_substations_public_est"]
+    raw_st = r["n_substations_total"]
     hps = r["households_per_substation"]
     rendo = bool(r["has_rendo_coverage_gap"])
     cons = r["avg_electricity_delivery_kwh"]
@@ -120,8 +129,14 @@ for _, r in df.iterrows():
         excl_reasons.append("rendo_full_gap")
         notes.append("Pure Rendo area: no open GIS substation data available.")
     elif st == 0:
-        excl_reasons.append("zero_substations")
-        notes.append("0 substations matched inside district polygon (likely fed from adjacent district).")
+        if raw_st > 0:
+            excl_reasons.append("only_industrial_substations")
+            notes.append(
+                f"All {int(raw_st)} matched substations lie inside IBIS industrial estates (0 estimated public LV stations)."
+            )
+        else:
+            excl_reasons.append("zero_substations")
+            notes.append("0 substations matched inside district polygon (likely fed from adjacent district).")
 
     if pd.isna(cons) and (pd.notna(hh) and hh >= min_hh):
         excl_reasons.append("missing_cbs_electricity")
@@ -199,14 +214,21 @@ front_cols = [
     "households_total",
     "dwelling_stock",
     "substation_count_new",
+    "n_substations_public_est",
     "n_substations_total",
+    "n_substations_industrial_excluded",
     "households_per_substation",
     "dwellings_per_substation",
+    "households_per_substation_raw",
     "avg_electricity_consumption_kwh",
     "avg_electricity_delivery_kwh",
     "avg_electricity_feed_in_kwh",
     "dwellings_with_solar_pv",
     "dwellings_mainly_electric_heating",
+    "dso_kv_total_kwh",
+    "kv_nonres_kwh",
+    "kv_coverage",
+    "kv_nonres_clamped_zero",
     "elec_MWh_thuis",
     "n_ev",
     "reliability",
@@ -224,10 +246,15 @@ df.to_parquet(out_parquet, index=False)
 
 meta_rows = [
     ("district_code", "CBS 2024 Wijkcode (WKxxxxxx)", "CBS / PDOK / ElaadNL"),
-    ("substation_count_new / n_substations_total", "Count of public MV/LV transformer substations in district", "5 DSOs (Liander, Enexis, Stedin, Coteq, Westland)"),
+    ("substation_count_new / n_substations_public_est", "Estimated public MV/LV transformer substations (Enexis native public filter; non-Enexis excludes stations inside IBIS 2024 industrial estates)", "5 DSOs + BIJ12 IBIS 2024"),
+    ("n_substations_total", "Raw count of all matched MV/LV substations before industrial-estate filtering", "5 DSOs (Liander, Enexis, Stedin, Coteq, Westland)"),
+    ("n_substations_industrial_excluded", "Non-Enexis substations excluded because they fall inside IBIS 2024 industrial estates", "5 DSOs + BIJ12 IBIS 2024"),
     ("avg_electricity_consumption_kwh", "Alias of CBS avg_electricity_delivery_kwh (kWh/yr per dwelling)", "CBS KWB 85984NED"),
     ("avg_electricity_feed_in_kwh", "Average electricity feed-in per dwelling (kWh/yr)", "CBS KWB 85984NED"),
     ("dwellings_with_solar_pv", "Share of dwellings with solar PV (%)", "CBS KWB 85984NED"),
+    ("dso_kv_total_kwh", "Total 5-DSO gross Kleinverbruik (<=3x80A) electricity delivery mapped via CBS PC6-to-wijk (kWh/yr)", "Liander/Enexis/Stedin/Coteq/Westland 2026 KV + CBS PC6 2024"),
+    ("kv_nonres_kwh", "Estimated small-business / non-residential KV electricity residual: max(0, dso_kv_total_kwh - cbs_residential_kwh - baseline_public_ev_kwh) (kWh/yr)", "5-DSO KV 2026 - CBS KWB 2024 - ElaadNL baseline"),
+    ("kv_coverage", "District KV data coverage tier (FULL / PARTIAL_RENDO / MISSING_RENDO / NO_DATA / MISSING_CBS_RES)", "5-DSO KV 2026 + CBS PC6 2024"),
     ("elec_MWh_thuis", f"Baseline EV home charging electricity ({def_year}, {def_scen}, MWh/yr)", "ElaadNL Outlook"),
     ("reliability", "OK / SUSPECT / EXCLUDE data quality tier", "Stage 3 QA rules + district_overrides.csv"),
     ("reliability_reason", "Machine-readable reason(s) for SUSPECT or EXCLUDE", "Stage 3 QA rules"),
@@ -263,7 +290,7 @@ for tier in ["OK", "SUSPECT", "EXCLUDE"]:
     lines.append(
         f"  {tier:<8} districts={len(sub_t):>4,} ({len(sub_t)/len(df)*100:>5.1f}%) | "
         f"households={sub_t['households_total'].sum():>9,.0f} ({sub_t['households_total'].sum()/df['households_total'].sum()*100:>5.1f}%) | "
-        f"substations={sub_t['n_substations_total'].sum():>7,}"
+        f"pub_st={sub_t['n_substations_public_est'].sum():>7,} (raw={sub_t['n_substations_total'].sum():>7,})"
     )
 
 lines.append("")
@@ -278,7 +305,7 @@ sus = df[df["reliability"] == "SUSPECT"].sort_values("households_total", ascendi
 for _, r in sus.iterrows():
     lines.append(
         f"  {r['district_code']} | {str(r['municipality_name'])[:16]:<16} | {str(r['district_name'])[:24]:<24} "
-        f"| hh={int(r['households_total']):>5} | st={int(r['n_substations_total']):>3} | hh/st={r['households_per_substation']:>6.1f} "
+        f"| hh={int(r['households_total']):>5} | pub_st={int(r['n_substations_public_est']):>3} (raw={int(r['n_substations_total']):>3}) | hh/st={r['households_per_substation']:>6.1f} "
         f"| {r['reliability_reason']}"
     )
 

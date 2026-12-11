@@ -55,6 +55,24 @@ dso:
       shp_match: ms_station
   spatial_join:
     nearest_fallback_max_m: 100.0
+industrial_estates:
+  ibis_url: https://www.bij12.nl/wp-content/uploads/2026/10/IBIS-2024.zip
+  ibis_year: 2024
+kv:
+  year: 2026
+  cbs_pc6_url: https://download.cbs.nl/postcode/2024-cbs-pc6huisnr20240801_buurt_20250218.zip
+  cbs_pc6_year: 2024
+  dso:
+    liander:
+      url: https://www.liander.nl/-/media/files/open-data/kleinverbruikdata/verbruiksdata-kv-2026.csv?v=1&d=20260610T123456Z
+    enexis:
+      url: https://enxp433-opendata-publications.s3.eu-west-1.amazonaws.com/Enexis_kleinverbruiksgegevens_01012026.csv
+    stedin:
+      url: https://www.stedin.net/-/media/project/online/files/zakelijk/open-data/stedin-kleinverbruikgegevens-2026.csv?rev=5e4abbcce8614d01856145a4256f593a
+    coteq:
+      url: https://stimmt-coteqnetbeheer.ams3.cdn.digitaloceanspaces.com/web-uploads/Documenten/Open-data/CoteqNetbeheer_kleinverbruik_01012026.csv
+    westland:
+      url: https://westlandinfra.nl/wp-content/uploads/2026/09/Westland_Infra_kleinverbruiksgegevens_01_01_2026.csv
 master:
   default_ev_year: 2026
   default_ev_scenario: midden

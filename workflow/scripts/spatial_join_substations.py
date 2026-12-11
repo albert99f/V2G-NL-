@@ -6,6 +6,8 @@ import pandas as pd
 
 dso_gpkgs = list(snakemake.input.dso_gpkgs)
 dso_metas = list(snakemake.input.dso_metas)
+industrial_path = snakemake.input.industrial_estates
+industrial_meta_path = snakemake.input.industrial_meta
 pdok_path = snakemake.input.pdok
 cbs_path = snakemake.input.cbs
 elaad_path = snakemake.input.elaad
@@ -23,12 +25,16 @@ stations["station_uid"] = [
     f"{d.lower().replace(' ', '_')}_{i:06d}" for i, d in enumerate(stations["dso"], start=1)
 ]
 
-# 2. Load PDOK wijken (EPSG:28992)
+# 2. Load PDOK wijken & IBIS industrial estate polygons (EPSG:28992)
 wijken = gpd.read_file(pdok_path)[["district_code", "district_name_pdok", "municipality_name_pdok", "geometry"]]
 if str(wijken.crs).upper() != "EPSG:28992":
     wijken = wijken.to_crs("EPSG:28992")
 
-# 3. Three-step deterministic spatial join (within -> intersects boundary -> nearest <= 100m)
+industrial = gpd.read_file(industrial_path)
+if str(industrial.crs).upper() != "EPSG:28992":
+    industrial = industrial.to_crs("EPSG:28992")
+
+# 3. Three-step deterministic spatial join to CBS districts (within -> intersects boundary -> nearest <= 100m)
 j1 = gpd.sjoin(stations[["station_uid", "geometry"]], wijken[["district_code", "geometry"]], how="left", predicate="within")
 j1 = j1.drop_duplicates(subset=["station_uid"], keep="first")
 assigned = j1.loc[j1["district_code"].notna(), ["station_uid", "district_code"]].copy()
@@ -61,10 +67,37 @@ if rem_ids:
 stations = stations.merge(assigned, on="station_uid", how="left")
 stations["join_method"] = stations["join_method"].fillna("unmatched")
 
+# 4. Tag substations inside IBIS industrial/business estates
+#    Preserve Enexis's native public/private distinction (fetch_dso_enexis already filters to
+#    Netstation + Klantstation met medegebruik); exclude non-Enexis stations inside industrial
+#    estates from estimated public LV counts.
+ind_cols = [c for c in ["rin_nummer", "plan_naam"] if c in industrial.columns]
+ind_join = gpd.sjoin(
+    stations[["station_uid", "geometry"]],
+    industrial[ind_cols + ["geometry"]],
+    how="left",
+    predicate="intersects",
+)
+ind_join = ind_join.drop_duplicates(subset=["station_uid"], keep="first")
+ind_flag = pd.DataFrame({
+    "station_uid": ind_join["station_uid"],
+    "in_industrial_estate": ind_join["index_right"].notna(),
+    "industrial_estate_rin": ind_join["rin_nummer"].astype("string") if "rin_nummer" in ind_join.columns else pd.NA,
+    "industrial_estate_name": ind_join["plan_naam"].astype("string") if "plan_naam" in ind_join.columns else pd.NA,
+})
+stations = stations.merge(ind_flag, on="station_uid", how="left")
+stations["in_industrial_estate"] = stations["in_industrial_estate"].fillna(False).astype(bool)
+
+is_enexis = stations["dso"].eq("Enexis")
+stations["is_public_lv_est"] = is_enexis | (~stations["in_industrial_estate"])
+stations["public_lv_source"] = "non_enexis_outside_industrial"
+stations.loc[is_enexis, "public_lv_source"] = "enexis_native_public"
+stations.loc[(~is_enexis) & stations["in_industrial_estate"], "public_lv_source"] = "non_enexis_in_industrial_excluded"
+
 Path(out_gpkg).parent.mkdir(parents=True, exist_ok=True)
 stations.to_file(out_gpkg, layer="substations", driver="GPKG")
 
-# 4. Aggregate counts per CBS 2024 district
+# 5. Aggregate raw and filtered public LV counts per CBS district
 cbs = pd.read_parquet(cbs_path)[
     ["district_code", "district_name", "municipality_name", "households_total", "dwelling_stock"]
 ]
@@ -74,7 +107,17 @@ elaad_dso = con.execute(
 ).df()
 
 matched = stations[stations["district_code"].notna()].copy()
+matched_pub = matched[matched["is_public_lv_est"]].copy()
+
 tot = matched.groupby("district_code").size().rename("n_substations_total")
+pub_tot = matched_pub.groupby("district_code").size().rename("n_substations_public_est")
+ind_excl = (
+    matched[~matched["is_public_lv_est"]]
+    .groupby("district_code")
+    .size()
+    .rename("n_substations_industrial_excluded")
+)
+
 by_dso = matched.pivot_table(
     index="district_code", columns="dso", values="station_uid", aggfunc="count", fill_value=0
 )
@@ -91,31 +134,67 @@ for col in rename_map.values():
         by_dso[col] = 0
 
 dist = cbs.merge(elaad_dso, on="district_code", how="left")
-dist = dist.merge(tot, on="district_code", how="left").merge(by_dso, on="district_code", how="left")
-count_cols = ["n_substations_total"] + list(rename_map.values())
+dist = (
+    dist.merge(tot, on="district_code", how="left")
+    .merge(pub_tot, on="district_code", how="left")
+    .merge(ind_excl, on="district_code", how="left")
+    .merge(by_dso, on="district_code", how="left")
+)
+count_cols = [
+    "n_substations_total",
+    "n_substations_public_est",
+    "n_substations_industrial_excluded",
+] + list(rename_map.values())
 for col in count_cols:
     dist[col] = dist[col].fillna(0).astype("int64")
 
 dist["has_rendo_coverage_gap"] = dist["dso_elaadnl"].fillna("").str.contains("Rendo", case=False)
-nz = dist["n_substations_total"] > 0
+
+nz_pub = dist["n_substations_public_est"] > 0
+nz_raw = dist["n_substations_total"] > 0
 dist["households_per_substation"] = pd.NA
 dist["dwellings_per_substation"] = pd.NA
-dist.loc[nz, "households_per_substation"] = dist.loc[nz, "households_total"] / dist.loc[nz, "n_substations_total"]
-dist.loc[nz, "dwellings_per_substation"] = dist.loc[nz, "dwelling_stock"] / dist.loc[nz, "n_substations_total"]
-dist["households_per_substation"] = pd.to_numeric(dist["households_per_substation"], errors="coerce")
-dist["dwellings_per_substation"] = pd.to_numeric(dist["dwellings_per_substation"], errors="coerce")
+dist["households_per_substation_raw"] = pd.NA
+dist.loc[nz_pub, "households_per_substation"] = (
+    dist.loc[nz_pub, "households_total"] / dist.loc[nz_pub, "n_substations_public_est"]
+)
+dist.loc[nz_pub, "dwellings_per_substation"] = (
+    dist.loc[nz_pub, "dwelling_stock"] / dist.loc[nz_pub, "n_substations_public_est"]
+)
+dist.loc[nz_raw, "households_per_substation_raw"] = (
+    dist.loc[nz_raw, "households_total"] / dist.loc[nz_raw, "n_substations_total"]
+)
+for col in ["households_per_substation", "dwellings_per_substation", "households_per_substation_raw"]:
+    dist[col] = pd.to_numeric(dist[col], errors="coerce")
 
 dist.to_parquet(out_parquet, index=False)
 
-# 5. Build comprehensive QA report
+# 6. Build comprehensive QA report
+ind_meta = json.loads(Path(industrial_meta_path).read_text(encoding="utf-8"))
 lines = []
 lines.append(f"=== DSO MV/LV SUBSTATIONS & SPATIAL JOIN QA (CBS YEAR {cbs_year}) ===")
 lines.append(f"Total stations loaded (5 DSOs): {len(stations):,}")
+lines.append(
+    f"Estimated public LV stations:   {int(stations['is_public_lv_est'].sum()):,} "
+    f"(excluded non-Enexis in IBIS industrial estates: {int((~stations['is_public_lv_est']).sum()):,})"
+)
+lines.append(
+    f"Industrial estate layer:        {ind_meta.get('source')} "
+    f"({ind_meta.get('valid_polygon_rows', 0):,} polygons, {ind_meta.get('total_area_km2', 0):,.1f} km2)"
+)
 lines.append("")
-lines.append("--- 1. PER-DSO COUNTS & JOIN METHODS ---")
+lines.append("--- 1. PER-DSO COUNTS, INDUSTRIAL ESTATE TAGGING & JOIN METHODS ---")
 for dso_name, grp in stations.groupby("dso", sort=False):
     jm = grp["join_method"].value_counts().to_dict()
-    lines.append(f"  {dso_name:<16} total={len(grp):>6,} | {jm}")
+    n_tot = len(grp)
+    n_in_ind = int(grp["in_industrial_estate"].sum())
+    n_excl = int((~grp["is_public_lv_est"]).sum())
+    n_pub = int(grp["is_public_lv_est"].sum())
+    note = " (native public filter preserved)" if dso_name == "Enexis" else ""
+    lines.append(
+        f"  {dso_name:<16} raw={n_tot:>6,} | in_ibis={n_in_ind:>5,} | "
+        f"excl={n_excl:>5,} ({n_excl/n_tot*100:>4.1f}%) | public_est={n_pub:>6,}{note} | {jm}"
+    )
 
 lines.append("")
 lines.append("--- 2. DSO SOURCE METADATA & ATTRIBUTE AUDIT ---")
@@ -137,25 +216,29 @@ for mp in dso_metas:
             lines.append(f"      attr {k}: {v}")
 
 lines.append("")
-lines.append("--- 3. DISTRICT COVERAGE CHECK (3,393 CBS DISTRICTS) ---")
-zero = dist[dist["n_substations_total"] == 0]
-zero_rendo = zero[zero["has_rendo_coverage_gap"]]
-zero_other = zero[~zero["has_rendo_coverage_gap"]]
-lines.append(f"  Districts with >= 1 substation: {(dist['n_substations_total'] > 0).sum():,} / {len(dist):,}")
-lines.append(f"  Districts with 0 substations:   {len(zero):,}")
-lines.append(f"    of which Rendo / Enexis-Rendo: {len(zero_rendo):,} (expected open-data gap)")
-lines.append(f"    of which non-Rendo:            {len(zero_other):,}")
-if len(zero_other) > 0:
-    lines.append("    Sample non-Rendo zero-station districts (top 15 by households):")
-    for _, r in zero_other.sort_values("households_total", ascending=False).head(15).iterrows():
+lines.append(f"--- 3. DISTRICT COVERAGE CHECK ({len(dist):,} CBS DISTRICTS) ---")
+zero_raw = dist[dist["n_substations_total"] == 0]
+zero_pub = dist[dist["n_substations_public_est"] == 0]
+only_ind = dist[(dist["n_substations_total"] > 0) & (dist["n_substations_public_est"] == 0)]
+zero_rendo = zero_raw[zero_raw["has_rendo_coverage_gap"]]
+zero_other = zero_raw[~zero_raw["has_rendo_coverage_gap"]]
+lines.append(f"  Districts with >= 1 raw substation:       {(dist['n_substations_total'] > 0).sum():,} / {len(dist):,}")
+lines.append(f"  Districts with >= 1 public_est station:   {(dist['n_substations_public_est'] > 0).sum():,} / {len(dist):,}")
+lines.append(f"  Districts with 0 raw substations:         {len(zero_raw):,}")
+lines.append(f"    of which Rendo / Enexis-Rendo:          {len(zero_rendo):,} (expected open-data gap)")
+lines.append(f"    of which non-Rendo:                     {len(zero_other):,}")
+lines.append(f"  Districts with only industrial stations:  {len(only_ind):,} (raw > 0, public_est == 0)")
+if len(only_ind) > 0:
+    lines.append("    Top 10 industrial-only districts by raw stations:")
+    for _, r in only_ind.sort_values("n_substations_total", ascending=False).head(10).iterrows():
         lines.append(
             f"      {r['district_code']} | {r['municipality_name']} - {r['district_name']} "
-            f"| dso={r['dso_elaadnl']} | hh={r['households_total']}"
+            f"| dso={r['dso_elaadnl']} | hh={r['households_total']} | raw_st={r['n_substations_total']}"
         )
 
 lines.append("")
-lines.append("--- 4. HOUSEHOLDS PER SUBSTATION (SANITY CHECK BY ELAADNL DSO) ---")
-valid_hh = dist[(dist["n_substations_total"] > 0) & (dist["households_total"] > 0)]
+lines.append("--- 4. HOUSEHOLDS PER SUBSTATION (PUBLIC_EST SANITY CHECK BY ELAADNL DSO) ---")
+valid_hh = dist[(dist["n_substations_public_est"] > 0) & (dist["households_total"] > 0)]
 for dso_name, grp in valid_hh.groupby("dso_elaadnl"):
     if len(grp) < 3:
         continue
@@ -163,10 +246,11 @@ for dso_name, grp in valid_hh.groupby("dso_elaadnl"):
     q25 = grp["households_per_substation"].quantile(0.25)
     q75 = grp["households_per_substation"].quantile(0.75)
     tot_hh = grp["households_total"].sum()
-    tot_st = grp["n_substations_total"].sum()
+    tot_st_pub = grp["n_substations_public_est"].sum()
+    tot_st_raw = grp["n_substations_total"].sum()
     lines.append(
-        f"  {dso_name:<22} districts={len(grp):>4} | stations={tot_st:>6,} | "
-        f"overall_hh/st={tot_hh/tot_st:>5.1f} | median={med:>5.1f} (IQR {q25:.1f}-{q75:.1f})"
+        f"  {dso_name:<22} districts={len(grp):>4} | raw={tot_st_raw:>6,} -> pub={tot_st_pub:>6,} | "
+        f"overall_hh/st={tot_hh/tot_st_pub:>5.1f} | median={med:>5.1f} (IQR {q25:.1f}-{q75:.1f})"
     )
 
 Path(out_qa).write_text("\n".join(lines) + "\n", encoding="utf-8")
