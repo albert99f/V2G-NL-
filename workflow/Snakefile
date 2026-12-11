@@ -1,0 +1,13 @@
+configfile: "config/config.yaml"
+
+CBS_YEAR = config["cbs"]["year"]
+
+include: "rules/elaadnl.smk"
+include: "rules/cbs_pdok.smk"
+
+rule all:
+    input:
+        "data/processed/elaadnl_districts.parquet",
+        f"data/processed/pdok_wijken_{CBS_YEAR}.gpkg",
+        f"data/processed/cbs_kwb_districts_{CBS_YEAR}.parquet",
+        f"data/processed/qa_code_alignment_{CBS_YEAR}.txt",

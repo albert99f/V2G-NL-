@@ -1,0 +1,30 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Snakemake runtime metadata
+.snakemake/
+logs/
+
+# Local data (never push large raw/processed data to GitHub)
+data/raw/
+data/processed/
+*.csv
+*.parquet
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.zip
+*.xlsx
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,19 @@
+# ============================================================
+# NL LV Grid Congestion - Data Pipeline Configuration
+# ============================================================
+# Use forward slashes (/) even on Windows to avoid YAML escaping issues.
+
+cbs:
+  # Switch between 2025 (86165NED) and 2024 (85984NED) if ElaadNL codes match an earlier year
+  year: 2024
+  tables:
+    2024: "85984NED"
+    2025: "86165NED"
+  pdok_atom_url_template: "https://service.pdok.nl/cbs/wijkenbuurten/{year}/atom/index.xml"
+
+elaadnl:
+  # Point directly to your 6 GB CSV in OneDrive (read-only; Snakemake will not modify it)
+  raw_csv: "data/raw/outlook_mobiliteit_volledige_dataset_2026-10-16.csv"
+  years: [2025, 2026, 2030, 2035, 2040]
+  scenarios: ["laag", "midden", "hoog"]
+  modalities: ["car_bev"]
