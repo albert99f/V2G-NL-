@@ -2,11 +2,6 @@
 
 Reproducible data pipeline compiling district-level inputs for Dutch low-voltage (LV) grid congestion modelling.
 
-## Important Windows Setup Notes
-
-1. **Keep this Git repository outside OneDrive** (for example `C:\Projects\V2G-NL-`).
-   OneDrive sync locks `.git/`, `.venv/`, and `.snakemake/` metadata files and causes frequent errors.
-2. **Keep the 6 GB ElaadNL CSV in OneDrive** (or anywhere on disk) and point `elaadnl.raw_csv` in `config/config.yaml` to it using forward slashes (`/`). Snakemake only reads it; nothing in `data/` is pushed to GitHub.
 
 ## Quick Start (Windows PowerShell)
 
