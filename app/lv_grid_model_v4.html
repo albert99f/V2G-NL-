@@ -313,6 +313,10 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
           <input type="range" id="v2g" min="0" max="100" value="0">
         </div>
         <div class="ctrl">
+          <div class="ctrl-head"><label>Public AC V2G (% of public CPs)</label><span class="val-badge" id="v_v2gpub"></span></div>
+          <input type="range" id="v2g_pub" min="0" max="100" value="0">
+        </div>
+        <div class="ctrl">
           <div class="ctrl-head"><label>Evening plug-in availability (17&ndash;22h)</label><span class="val-badge" id="v_aeve"></span></div>
           <input type="range" id="aeve" min="0" max="100" value="65">
         </div>
@@ -339,18 +343,29 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
     <details class="sec">
       <summary>4. Transformer Fleet &amp; Limits</summary>
       <div class="sec-body">
-        <div class="ctrl">
-          <div class="ctrl-head"><label>250 kVA share weight</label><span class="val-badge" id="v_sh250"></span></div>
-          <input type="range" id="sh250" min="0" max="100" value="10">
+        <div class="row-ctrl">
+          <label>Fleet rating mix</label>
+          <select id="fleet_mode"><option value="archetype">Archetype-calibrated NL fleet</option><option value="custom">Custom uniform weights</option></select>
         </div>
-        <div class="ctrl">
-          <div class="ctrl-head"><label>400 kVA share weight</label><span class="val-badge" id="v_sh400"></span></div>
-          <input type="range" id="sh400" min="0" max="100" value="40">
+        <div id="fleet_custom_wrap">
+          <div class="ctrl">
+            <div class="ctrl-head"><label>160 kVA share weight</label><span class="val-badge" id="v_sh160"></span></div>
+            <input type="range" id="sh160" min="0" max="100" value="10">
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><label>250 kVA share weight</label><span class="val-badge" id="v_sh250"></span></div>
+            <input type="range" id="sh250" min="0" max="100" value="25">
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><label>400 kVA share weight</label><span class="val-badge" id="v_sh400"></span></div>
+            <input type="range" id="sh400" min="0" max="100" value="35">
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><label>630 kVA share weight</label><span class="val-badge" id="v_sh630"></span></div>
+            <input type="range" id="sh630" min="0" max="100" value="30">
+          </div>
         </div>
-        <div class="ctrl">
-          <div class="ctrl-head"><label>630 kVA share weight</label><span class="val-badge" id="v_sh630"></span></div>
-          <input type="range" id="sh630" min="0" max="100" value="50">
-        </div>
+        <span class="hint" id="fleet_note" style="margin-bottom:7px"></span>
         <div class="row-ctrl">
           <label>Assignment mode</label>
           <select id="assign"><option value="rank">Rank by hh/station</option><option value="random">Uniform mix</option></select>
@@ -414,8 +429,38 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
       </div>
     </details>
 
+    <details class="sec" open>
+      <summary>6. Heat Pumps &amp; Cold-Snap Stress</summary>
+      <div class="sec-body">
+        <div class="row-ctrl">
+          <label><input type="checkbox" id="hp_sync" checked> Sync HP adoption to year/scenario</label>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><label>Heat pump adoption (% of gas homes)</label><span class="val-badge" id="v_hp"></span></div>
+          <input type="range" id="hp_pct" min="0" max="100" value="3">
+        </div>
+        <div class="row-ctrl">
+          <label>Heat pump technology</label>
+          <select id="hp_type">
+            <option value="mix_50">50/50 Hybrid + All-electric</option>
+            <option value="all_electric">All-electric (full cold peak)</option>
+            <option value="hybrid">Hybrid (gas backup &lt; 0&deg;C)</option>
+          </select>
+        </div>
+        <div class="row-ctrl" style="margin-bottom:0">
+          <label>Winter design severity</label>
+          <select id="cold_snap">
+            <option value="avg">Average winter (0&deg;C)</option>
+            <option value="mod" selected>Cold week (&minus;5&deg;C)</option>
+            <option value="extreme">Design cold snap (&minus;10&deg;C, 1-in-20 yr)</option>
+          </select>
+        </div>
+        <span class="hint" id="hp_note"></span>
+      </div>
+    </details>
+
     <details class="sec">
-      <summary>6. Diversity &amp; Dispersion</summary>
+      <summary>7. Diversity &amp; Dispersion</summary>
       <div class="sec-body">
         <div class="ctrl">
           <div class="ctrl-head"><label>Station size spread (CV)</label><span class="val-badge" id="v_cv"></span></div>
@@ -605,7 +650,7 @@ function parseMaster(rows){
   EV_YEARS=[...ySet].sort();
   const sOrd={laag:1,midden:2,hoog:3};
   EV_SCENS=[...sSet].sort((a,b)=>(sOrd[a]||9)-(sOrd[b]||9));
-  const iDso=ix('dso_elaadnl'),iReas=ix('reliability_reason'),iNote=ix('investigation_note'),iCp=ix('laadpunten_thuis'),iCpPub=ix('laadpunten_publiek'),iNev=ix('n_ev'),iEvPub=ix('elec_MWh_publiek'),iKvNr=ix('kv_nonres_kwh'),iKvTot=ix('dso_kv_total_kwh'),iKvCov=ix('kv_coverage');
+  const iDso=ix('dso_elaadnl'),iReas=ix('reliability_reason'),iNote=ix('investigation_note'),iCp=ix('laadpunten_thuis'),iCpPub=ix('laadpunten_publiek'),iNev=ix('n_ev'),iEvPub=ix('elec_MWh_publiek'),iKvNr=ix('kv_nonres_kwh'),iKvTot=ix('dso_kv_total_kwh'),iKvCov=ix('kv_coverage'),iGasM3=ix('avg_natural_gas_m3'),iGasPct=ix('dwellings_natural_gas_pct'),iDhPct=ix('dwellings_district_heating_pct'),iElHeat=ix('dwellings_mainly_electric_heating');
   const out=[];
   for(let i=h+1;i<rows.length;i++){
     const r=rows[i];if(!r||!r[ix('district_code')])continue;
@@ -635,6 +680,10 @@ function parseMaster(rows){
       kvNr:iKvNr>=0?numv(r[iKvNr]):NaN,
       kvTot:iKvTot>=0?numv(r[iKvTot]):NaN,
       kvCov:iKvCov>=0?String(r[iKvCov]??'').trim():'',
+      gasM3:iGasM3>=0?numv(r[iGasM3]):NaN,
+      gasPct:iGasPct>=0?numv(r[iGasPct]):NaN,
+      dhPct:iDhPct>=0?numv(r[iDhPct]):NaN,
+      elHeat:iElHeat>=0?numv(r[iElHeat]):NaN,
       evMap,evPubMap,cpMap,cpPubMap,nevMap,
       S:numv(r[ix('substation_count_new')]),
       rel:String(r[ix('reliability')]??'').trim(),
@@ -734,6 +783,36 @@ function evSeries(N,shapeName){
   for(let i=0;i<N;i++){const h=Math.floor((i%96)/4);out[i]=s[h]/tot/4/days}
   return out;
 }
+const HP_PRESET={
+  '2025':{laag:0,midden:0,hoog:2},
+  '2026':{laag:2,midden:3,hoog:5},
+  '2030':{laag:15,midden:22,hoog:30},
+  '2035':{laag:30,midden:45,hoog:60},
+  '2040':{laag:50,midden:70,hoog:85}
+};
+const HP_DIURNAL=[0.72,0.70,0.70,0.72,0.76,0.92,1.18,1.28,1.22,1.08,0.98,0.94,0.94,0.94,0.98,1.08,1.22,1.34,1.36,1.32,1.22,1.06,0.90,0.78];
+const HP_CACHE=new Map();
+function hpSeries(N,coldSnap,hpType){
+  const key=N+'_'+coldSnap+'_'+hpType;
+  if(HP_CACHE.has(key))return HP_CACHE.get(key);
+  const days=N/96,rawDay=new Float64Array(days);let sumD=0;
+  for(let d=0;d<days;d++){
+    const f=0.12+0.88*Math.pow(Math.max(0,0.5+0.5*Math.cos(2*Math.PI*(d-15)/days)),1.6);
+    rawDay[d]=f;sumD+=f;
+  }
+  const meanD=sumD/days, baseAvgKw=(1050*8.8/3.5)/8760;
+  const coldMult=coldSnap==='extreme'?4.00:(coldSnap==='mod'?2.82:1.60);
+  const out=new Float64Array(N);
+  for(let i=0;i<N;i++){
+    const d=Math.floor(i/96),h=Math.floor((i%96)/4);
+    const snap=(d>=13&&d<=17)?coldMult:1.0;
+    const aeKw=baseAvgKw*(rawDay[d]/meanD)*HP_DIURNAL[h]*snap;
+    const hybKw=Math.min(aeKw,1.70);
+    out[i]=hpType==='all_electric'?aeKw:(hpType==='hybrid'?hybKw:(0.5*aeKw+0.5*hybKw));
+  }
+  HP_CACHE.set(key,out);
+  return out;
+}
 function qnorm(p){
   const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00],
   b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,6.680131188771972e+01,-1.328068155288572e+01],
@@ -744,7 +823,12 @@ function qnorm(p){
   q=p-0.5;r=q*q;return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)
 }
 const MQ=41,QN=Array.from({length:MQ},(_,j)=>qnorm((j+0.5)/MQ));
-const CLASSES=[250,400,630];
+const CLASSES=[160,250,400,630];
+const ARCH_FLEET={
+  rural:{160:0.25,250:0.45,400:0.25,630:0.05},
+  suburban:{160:0.05,250:0.30,400:0.45,630:0.20},
+  urban:{160:0.00,250:0.10,400:0.40,630:0.50}
+};
 
 function overN(A,B,z,hps,cv,cap){
   if(!(A>0)||!(hps>0))return {p:0,exc:0};
@@ -754,19 +838,85 @@ function overN(A,B,z,hps,cv,cap){
   return {p:o/MQ,exc:o?ex/o:0};
 }
 function validDistrict(r){return r.S>0&&r.hh>0&&!isNaN(r.C)}
-function normShares(a){const s=a[250]+a[400]+a[630];if(!(s>0))return {250:0,400:0.5,630:0.5};return {250:a[250]/s,400:a[400]/s,630:a[630]/s}}
-function allocate(items,sh,mode){
-  const out=new Map();
-  if(mode==='random'){for(const it of items)out.set(it.id,{250:sh[250],400:sh[400],630:sh[630]});return out}
+function normShares(a){
+  let s=0;for(const k of CLASSES)s+=(a[k]||0);
+  if(!(s>0))return {160:0.1,250:0.25,400:0.35,630:0.3};
+  const out={};for(const k of CLASSES)out[k]=(a[k]||0)/s;return out;
+}
+function allocateGroup(items,sh,mode){
+  const out=new Map();if(!items.length)return out;
+  if(mode==='random'){for(const it of items)out.set(it.id,{...sh});return out}
   const tot=items.reduce((s,x)=>s+x.S,0),order=items.slice().sort((a,b)=>b.hps-a.hps);
-  const b1=sh[630]*tot,b2=b1+sh[400]*tot;let cum=0;
-  for(const it of order){const lo=cum,hi=cum+it.S;cum=hi;const ov=(a,b)=>Math.max(0,Math.min(hi,b)-Math.max(lo,a));
-    const s630=ov(0,b1)/it.S,s400=ov(b1,b2)/it.S;out.set(it.id,{630:s630,400:s400,250:Math.max(0,1-s630-s400)})}
+  const b1=sh[630]*tot,b2=b1+sh[400]*tot,b3=b2+sh[250]*tot;let cum=0;
+  for(const it of order){
+    const lo=cum,hi=cum+it.S;cum=hi;const ov=(a,b)=>Math.max(0,Math.min(hi,b)-Math.max(lo,a));
+    const s630=ov(0,b1)/it.S,s400=ov(b1,b2)/it.S,s250=ov(b2,b3)/it.S;
+    out.set(it.id,{630:s630,400:s400,250:s250,160:Math.max(0,1-s630-s400-s250)});
+  }
+  return out;
+}
+function allocate(items,P){
+  if(P.fleetMode==='custom')return allocateGroup(items,P.sh,P.assign);
+  const grp={urban:[],suburban:[],rural:[]};
+  for(const it of items){
+    const u=it.r.urb;
+    if(u<=2)grp.urban.push(it);
+    else if(u===3)grp.suburban.push(it);
+    else grp.rural.push(it);
+  }
+  const out=new Map();
+  for(const k of ['urban','suburban','rural']){
+    for(const [id,sh] of allocateGroup(grp[k],ARCH_FLEET[k],P.assign))out.set(id,sh);
+  }
   return out;
 }
 function activeVal(map,fallback,key){
   if(key && map && map[key]!==undefined && !isNaN(map[key]))return map[key];
   return fallback;
+}
+
+function dispatchWindow(loadArr,capArr,len,maxE,outDis){
+  let sumCapE=0,hi=-1e18,lo=1e18,hasPos=false;
+  for(let k=0;k<len;k++){
+    const c=capArr[k],l=loadArr[k];
+    if(c>1e-12&&l>0){
+      hasPos=true;
+      sumCapE+=c*0.25;
+      if(l>hi)hi=l;
+      const rem=l-c;
+      if(rem<lo)lo=rem;
+    }
+  }
+  if(!hasPos||maxE<=1e-12){
+    for(let k=0;k<len;k++)outDis[k]=0;
+    return 0;
+  }
+  if(sumCapE<=maxE){
+    for(let k=0;k<len;k++)outDis[k]=capArr[k]>1e-12&&loadArr[k]>0?capArr[k]:0;
+    return sumCapE;
+  }
+  for(let it=0;it<30;it++){
+    const mid=0.5*(lo+hi);
+    let e=0;
+    for(let k=0;k<len;k++){
+      const c=capArr[k];
+      if(c<=1e-12||loadArr[k]<=0)continue;
+      const d=loadArr[k]-mid;
+      if(d>0)e+=(d<c?d:c)*0.25;
+    }
+    if(e>maxE)lo=mid; else hi=mid;
+  }
+  const L=hi;
+  let totE=0;
+  for(let k=0;k<len;k++){
+    const c=capArr[k];
+    if(c<=1e-12||loadArr[k]<=0){outDis[k]=0;continue}
+    const d=loadArr[k]-L;
+    const v=d>0?(d<c?d:c):0;
+    outDis[k]=v;
+    totE+=v*0.25;
+  }
+  return totE;
 }
 
 function modelDistrict(r,P,B,sh){
@@ -784,78 +934,99 @@ function modelDistrict(r,P,B,sh){
   const cpPubRaw=activeVal(r.cpPubMap,r.cpPub,P.evKey);
   const nEvRaw=activeVal(r.nevMap,r.nEv,P.evKey);
   const cpHome=!isNaN(cpRaw)?cpRaw:(!isNaN(evMWh)?evMWh/2.5:0);
+  const cpPubEff=(!isNaN(cpPubRaw)&&cpPubRaw>0)?cpPubRaw*(P.incPubEv?P.evPubMult:1):0;
   const fEv=(cpHome/N)*P.evMult;
-  const fV2H=fEv*P.v2hEff, fV2G=fEv*P.v2gEff;
-  const flexOn=(fV2H+fV2G)>1e-9;
+  const fV2H=fEv*P.v2hEff, fV2G=fEv*P.v2gEff, fV2GPub=(cpPubEff/N)*P.v2gPub;
+  const flexOn=(fV2H+fV2G+fV2GPub)>1e-9;
 
   const evh=(isNaN(evMWh)?0:evMWh*1000/N)*P.evMult;
   const evPubMWh=(P.incPubEv&&!isNaN(evPubMWhRaw))?evPubMWhRaw*P.evPubMult:0;
   const evPubH=evPubMWh*1000/N;
   const kvNrKwh=(P.incKvBus&&!isNaN(r.kvNr)&&r.kvNr>0)?r.kvNr*P.kvBusMult:0;
   const kvH=kvNrKwh/N;
+  const gasShare=!isNaN(r.gasPct)?Math.max(0,Math.min(1,r.gasPct/100)):Math.max(0,1-(isNaN(r.elHeat)?0.1:r.elHeat/100)-(isNaN(r.dhPct)?0:r.dhPct/100));
+  const gasScale=(!isNaN(r.gasM3)&&r.gasM3>0)?Math.min(2.5,Math.max(0.3,r.gasM3/1050)):1.0;
+  const fHp=gasShare*P.hpPct;
+  const ehp=fHp*gasScale;
   const a=(1-p)*Cnp*4,b=p*Cpv*4,d=p*Fpv*4,e=evh*4,ep=evPubH*4,eb=kvH*4;
-  const {c0,c1,i1,ev,evPub,e2,N:T}=B;
+  const {c0,c1,i1,ev,evPub,e2,hp,N:T}=B;
   const z=P.z,sq=Math.sqrt(hps),kc2=P.kc*P.kc,kp2=P.kpv*P.kpv,Pev=P.pev,Ppub=11;
-  const Pbi=P.pbi, aEve=P.aEve, aDay=P.aDay, eta=P.eta;
-  const maxDisDay=(fV2H+fV2G)*aEve*P.eRes;
-  const maxSoakDay=(fV2H+fV2G)*aDay*P.eRes;
-  const v2gEveCap=fV2G*aEve*Pbi, v2gDayCap=fV2G*aDay*Pbi;
+  const Pbi=P.pbi, PbiPub=11, aEve=P.aEve, aDay=P.aDay, eta=P.eta;
+  const maxDisDay=(fV2H+fV2G+fV2GPub)*aEve*P.eRes;
+  const maxSoakDay=(fV2H+fV2G+fV2GPub)*aDay*P.eRes;
+  const v2gEveCap=fV2G*aEve*Pbi+fV2GPub*aEve*PbiPub, v2gDayCap=fV2G*aDay*Pbi+fV2GPub*aDay*PbiPub;
 
   let mxI=-1e18,mxE=-1e18,tI=0,tE=0,AI=0,BI=0,AE=0,BE=0;
   let bMxI=-1e18,bMxE=-1e18,bAI=0,bBI=0,bAE=0,bBE=0;
   let prevDisKwh=0;
   const days=T/96;
+  const dMu0=new Float64Array(96),dMuH=new Float64Array(96),dSd=new Float64Array(96),dMu=new Float64Array(96);
+  const wLoad=new Float64Array(24),wCap=new Float64Array(24),wDis=new Float64Array(24);
 
   for(let day=0;day<days;day++){
-    let remDis=maxDisDay, remSoak=maxSoakDay, dayDisKwh=0;
     const rebKW=flexOn?(prevDisKwh/eta)/6.0:0;
     const baseIdx=day*96;
+    let hasNegMid=false,hasPosEve=false;
     for(let s=0;s<96;s++){
       const t=baseIdx+s;
-      const mc=a*c0[t]+b*c1[t], me=e*ev[t], mep=ep*evPub[t], mb=eb*e2[t], mp=d*i1[t], muHome=mc+me-mp, mu0=muHome+mep+mb;
+      const mc=a*c0[t]+b*c1[t], mhp=ehp*hp[t], me=e*ev[t], mep=ep*evPub[t], mb=eb*e2[t], mp=d*i1[t], muHome=mc+mhp+me-mp, mu0=muHome+mep+mb;
       let sd=0;
-      if(z>0){const v=kc2*mc*mc+kc2*mb*mb+Math.max(0,Pev*me-me*me)+Math.max(0,Ppub*mep-mep*mep)+kp2*mp*mp;sd=Math.sqrt(v)}
+      if(z>0){const v=kc2*mc*mc+kc2*mb*mb+0.1225*mhp*mhp+Math.max(0,Pev*me-me*me)+Math.max(0,Ppub*mep-mep*mep)+kp2*mp*mp;sd=Math.sqrt(v)}
       const bli=hps*mu0+z*sq*sd, ble=-hps*mu0+z*sq*sd;
       if(bli>bMxI){bMxI=bli;bAI=mu0;bBI=sd}
       if(ble>bMxE){bMxE=ble;bAE=-mu0;bBE=sd}
-
-      let mu=mu0;
-      if(flexOn){
-        if(s<24){
-          mu=mu0+rebKW;
-        } else if(s>=40 && s<64 && mu0<0 && remSoak>1e-9){
-          const exp=-mu0;
-          const sV2H=fV2H*aDay*(exp<Pbi?exp:Pbi);
-          const remExp=exp-sV2H;
-          const sV2G=remExp>0?(v2gDayCap<remExp?v2gDayCap:remExp):0;
-          let soak=sV2H+sV2G;
-          const capSoak=remSoak*4;
-          if(soak>capSoak)soak=capSoak;
-          remSoak-=soak*0.25;
-          mu=mu0+soak;
-        } else if(s>=68 && s<88 && mu0>0 && remDis>1e-9){
-          const homeImp=muHome>0?muHome:0;
-          const dV2H=fV2H*aEve*(homeImp<Pbi?homeImp:Pbi);
-          const remImp=mu0-dV2H;
-          const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
-          let dis=dV2H+dV2G;
-          const capDis=remDis*4;
-          if(dis>capDis)dis=capDis;
-          remDis-=dis*0.25;
-          dayDisKwh+=dis*0.25;
-          mu=mu0-dis;
+      dMu0[s]=mu0;dMuH[s]=muHome;dSd[s]=sd;
+      dMu[s]=(flexOn&&s<24)?(mu0+rebKW):mu0;
+      if(s>=40&&s<64&&mu0<0)hasNegMid=true;
+      else if(s>=68&&s<88&&mu0>0)hasPosEve=true;
+    }
+    let dayDisKwh=0;
+    if(flexOn){
+      if(hasNegMid&&maxSoakDay>1e-9){
+        for(let k=0;k<24;k++){
+          const mu0=dMu0[40+k];
+          if(mu0<0){
+            const exp=-mu0;
+            const sV2H=fV2H*aDay*(exp<Pbi?exp:Pbi);
+            const remExp=exp-sV2H;
+            const sV2G=remExp>0?(v2gDayCap<remExp?v2gDayCap:remExp):0;
+            wLoad[k]=exp;wCap[k]=sV2H+sV2G;
+          } else {
+            wLoad[k]=0;wCap[k]=0;
+          }
         }
+        dispatchWindow(wLoad,wCap,24,maxSoakDay,wDis);
+        for(let k=0;k<24;k++)dMu[40+k]=dMu0[40+k]+wDis[k];
       }
+      if(hasPosEve&&maxDisDay>1e-9){
+        for(let k=0;k<20;k++){
+          const mu0=dMu0[68+k],muHome=dMuH[68+k];
+          if(mu0>0){
+            const homeImp=muHome>0?muHome:0;
+            const dV2H=fV2H*aEve*(homeImp<Pbi?homeImp:Pbi);
+            const remImp=mu0-dV2H;
+            const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
+            wLoad[k]=mu0;wCap[k]=dV2H+dV2G;
+          } else {
+            wLoad[k]=0;wCap[k]=0;
+          }
+        }
+        dayDisKwh=dispatchWindow(wLoad,wCap,20,maxDisDay,wDis);
+        for(let k=0;k<20;k++)dMu[68+k]=dMu0[68+k]-wDis[k];
+      }
+    }
+    for(let s=0;s<96;s++){
+      const mu=dMu[s],sd=dSd[s];
       const li=hps*mu+z*sq*sd, le=-hps*mu+z*sq*sd;
-      if(li>mxI){mxI=li;tI=t;AI=mu;BI=sd}
-      if(le>mxE){mxE=le;tE=t;AE=-mu;BE=sd}
+      if(li>mxI){mxI=li;tI=baseIdx+s;AI=mu;BI=sd}
+      if(le>mxE){mxE=le;tE=baseIdx+s;AE=-mu;BE=sd}
     }
     prevDisKwh=dayDisKwh;
   }
 
   const res={
-    hps,p,pvEst,Cnp,Cpv,Fpv,evh,evPubH,evPubMWh,kvNrMWh:kvNrKwh/1000,cpHome:cpHome*P.evMult,cpPub:(P.incPubEv&&!isNaN(cpPubRaw))?cpPubRaw*P.evPubMult:0,nEv:isNaN(nEvRaw)?NaN:nEvRaw*P.evMult,
-    fV2H,fV2G,flexOn,tImp:tI,tExp:tE,
+    hps,p,pvEst,Cnp,Cpv,Fpv,evh,evPubH,evPubMWh,kvNrMWh:kvNrKwh/1000,cpHome:cpHome*P.evMult,cpPub:cpPubEff,nEv:isNaN(nEvRaw)?NaN:nEvRaw*P.evMult,
+    fHp,ehp,gasShare,fV2H,fV2G,fV2GPub,flexOn,tImp:tI,tExp:tE,
     impKW:Math.max(0,mxI),expKW:Math.max(0,mxE),
     bImpKW:Math.max(0,bMxI),bExpKW:Math.max(0,bMxE),
     AI,BI,AE,BE,a,b,d,e,ep,eb,S,sh
@@ -887,52 +1058,81 @@ function modelDistrict(r,P,B,sh){
 }
 
 function simulateDay(m,P,B,day){
-  const {c0,c1,i1,ev,evPub,e2}=B;
+  const {c0,c1,i1,ev,evPub,e2,hp}=B;
   const sq=Math.sqrt(m.hps),kc2=P.kc*P.kc,kp2=P.kpv*P.kpv,Pev=P.pev,Ppub=11;
-  const Pbi=P.pbi,aEve=P.aEve,aDay=P.aDay,eta=P.eta;
-  const maxDisDay=(m.fV2H+m.fV2G)*aEve*P.eRes;
-  const maxSoakDay=(m.fV2H+m.fV2G)*aDay*P.eRes;
-  const v2gEveCap=m.fV2G*aEve*Pbi, v2gDayCap=m.fV2G*aDay*Pbi;
+  const Pbi=P.pbi,PbiPub=11,aEve=P.aEve,aDay=P.aDay,eta=P.eta;
+  const maxDisDay=(m.fV2H+m.fV2G+m.fV2GPub)*aEve*P.eRes;
+  const maxSoakDay=(m.fV2H+m.fV2G+m.fV2GPub)*aDay*P.eRes;
+  const v2gEveCap=m.fV2G*aEve*Pbi+m.fV2GPub*aEve*PbiPub, v2gDayCap=m.fV2G*aDay*Pbi+m.fV2GPub*aDay*PbiPub;
+  const wLoad=new Float64Array(24),wCap=new Float64Array(24),wDis=new Float64Array(24);
 
   let prevDisKwh=0;
-  if(m.flexOn && day>0){
-    let remDis=maxDisDay;const b0=(day-1)*96;
-    for(let s=68;s<88;s++){
-      const t=b0+s;const muHome=m.a*c0[t]+m.b*c1[t]+m.e*ev[t]-m.d*i1[t], mu0=muHome+m.ep*evPub[t]+m.eb*e2[t];
-      if(mu0>0 && remDis>1e-9){
+  if(m.flexOn && day>0 && maxDisDay>1e-9){
+    const b0=(day-1)*96;
+    let hasPos=false;
+    for(let k=0;k<20;k++){
+      const t=b0+68+k;
+      const muHome=m.a*c0[t]+m.b*c1[t]+m.ehp*hp[t]+m.e*ev[t]-m.d*i1[t], mu0=muHome+m.ep*evPub[t]+m.eb*e2[t];
+      if(mu0>0){
+        hasPos=true;
         const homeImp=muHome>0?muHome:0;
         const dV2H=m.fV2H*aEve*(homeImp<Pbi?homeImp:Pbi);
         const remImp=mu0-dV2H;
         const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
-        let dis=Math.min(dV2H+dV2G,remDis*4);
-        remDis-=dis*0.25;prevDisKwh+=dis*0.25;
+        wLoad[k]=mu0;wCap[k]=dV2H+dV2G;
+      } else {
+        wLoad[k]=0;wCap[k]=0;
       }
+    }
+    if(hasPos) prevDisKwh=dispatchWindow(wLoad,wCap,20,maxDisDay,wDis);
+  }
+  const dMu0=new Float64Array(96),dMuH=new Float64Array(96),dSd=new Float64Array(96),dMu=new Float64Array(96);
+  const rebKW=m.flexOn?(prevDisKwh/eta)/6.0:0;
+  const baseIdx=day*96;
+  let hasNegMid=false,hasPosEve=false;
+  for(let s=0;s<96;s++){
+    const t=baseIdx+s;
+    const mc=m.a*c0[t]+m.b*c1[t], mhp=m.ehp*hp[t], me=m.e*ev[t], mep=m.ep*evPub[t], mb=m.eb*e2[t], mp=m.d*i1[t], muHome=mc+mhp+me-mp, mu0=muHome+mep+mb;
+    const sd=P.z>0?Math.sqrt(kc2*mc*mc+kc2*mb*mb+0.1225*mhp*mhp+Math.max(0,Pev*me-me*me)+Math.max(0,Ppub*mep-mep*mep)+kp2*mp*mp):0;
+    dMu0[s]=mu0;dMuH[s]=muHome;dSd[s]=sd;
+    dMu[s]=(m.flexOn&&s<24)?(mu0+rebKW):mu0;
+    if(s>=40&&s<64&&mu0<0)hasNegMid=true;
+    else if(s>=68&&s<88&&mu0>0)hasPosEve=true;
+  }
+  if(m.flexOn){
+    if(hasNegMid&&maxSoakDay>1e-9){
+      for(let k=0;k<24;k++){
+        const mu0=dMu0[40+k];
+        if(mu0<0){
+          const exp=-mu0,sV2H=m.fV2H*aDay*(exp<Pbi?exp:Pbi),remExp=exp-sV2H;
+          const sV2G=remExp>0?(v2gDayCap<remExp?v2gDayCap:remExp):0;
+          wLoad[k]=exp;wCap[k]=sV2H+sV2G;
+        } else {
+          wLoad[k]=0;wCap[k]=0;
+        }
+      }
+      dispatchWindow(wLoad,wCap,24,maxSoakDay,wDis);
+      for(let k=0;k<24;k++)dMu[40+k]=dMu0[40+k]+wDis[k];
+    }
+    if(hasPosEve&&maxDisDay>1e-9){
+      for(let k=0;k<20;k++){
+        const mu0=dMu0[68+k],muHome=dMuH[68+k];
+        if(mu0>0){
+          const homeImp=muHome>0?muHome:0,dV2H=m.fV2H*aEve*(homeImp<Pbi?homeImp:Pbi),remImp=mu0-dV2H;
+          const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
+          wLoad[k]=mu0;wCap[k]=dV2H+dV2G;
+        } else {
+          wLoad[k]=0;wCap[k]=0;
+        }
+      }
+      dispatchWindow(wLoad,wCap,20,maxDisDay,wDis);
+      for(let k=0;k<20;k++)dMu[68+k]=dMu0[68+k]-wDis[k];
     }
   }
   const baseMean=[],flexMean=[],flexEnv=[];
-  let remDis=maxDisDay, remSoak=maxSoakDay;
-  const rebKW=m.flexOn?(prevDisKwh/eta)/6.0:0;
-  const baseIdx=day*96;
   for(let s=0;s<96;s++){
-    const t=baseIdx+s;
-    const mc=m.a*c0[t]+m.b*c1[t], me=m.e*ev[t], mep=m.ep*evPub[t], mb=m.eb*e2[t], mp=m.d*i1[t], muHome=mc+me-mp, mu0=muHome+mep+mb;
-    const sd=P.z>0?Math.sqrt(kc2*mc*mc+kc2*mb*mb+Math.max(0,Pev*me-me*me)+Math.max(0,Ppub*mep-mep*mep)+kp2*mp*mp):0;
-    let mu=mu0;
-    if(m.flexOn){
-      if(s<24) mu=mu0+rebKW;
-      else if(s>=40&&s<64&&mu0<0&&remSoak>1e-9){
-        const exp=-mu0, sV2H=m.fV2H*aDay*(exp<Pbi?exp:Pbi), remExp=exp-sV2H;
-        const sV2G=remExp>0?(v2gDayCap<remExp?v2gDayCap:remExp):0;
-        const soak=Math.min(sV2H+sV2G,remSoak*4);
-        remSoak-=soak*0.25; mu=mu0+soak;
-      } else if(s>=68&&s<88&&mu0>0&&remDis>1e-9){
-        const homeImp=muHome>0?muHome:0, dV2H=m.fV2H*aEve*(homeImp<Pbi?homeImp:Pbi), remImp=mu0-dV2H;
-        const dV2G=remImp>0?(v2gEveCap<remImp?v2gEveCap:remImp):0;
-        const dis=Math.min(dV2H+dV2G,remDis*4);
-        remDis-=dis*0.25; mu=mu0-dis;
-      }
-    }
-    baseMean.push(m.hps*mu0);
+    const mu=dMu[s],sd=dSd[s];
+    baseMean.push(m.hps*dMu0[s]);
     flexMean.push(m.hps*mu);
     flexEnv.push({imp:m.hps*mu+P.z*sq*sd, exp:m.hps*mu-P.z*sq*sd});
   }
@@ -991,12 +1191,18 @@ let MASTER=null,NEDU=null,POLYS=null,GRID=null,ROWS=[],ROW_MAP=new Map(),SEL=nul
 const log=t=>{$('msg').textContent=t};
 function setDrop(id,sid,ok,msg){$(id).classList.toggle('ok',ok);$(sid).textContent=msg}
 
+function syncHpToScenario(){
+  if(!$('hp_sync').checked)return;
+  const y=$('ev_year').value,sc=$('ev_scen').value;
+  if(HP_PRESET[y]&&HP_PRESET[y][sc]!==undefined)$('hp_pct').value=HP_PRESET[y][sc];
+}
 function populateMasterDropdowns(){
   if(EV_YEARS.length && EV_SCENS.length){
     $('ev_year').innerHTML=EV_YEARS.map(y=>`<option value="${y}">${y}</option>`).join('');
     $('ev_scen').innerHTML=EV_SCENS.map(s=>`<option value="${s}">${s}</option>`).join('');
     $('ev_year').value=EV_YEARS.includes('2026')?'2026':EV_YEARS[0];
     $('ev_scen').value=EV_SCENS.includes('midden')?'midden':EV_SCENS[0];
+    syncHpToScenario();
   }
   $('dso_flt').innerHTML=['<option value="ALL">All DSOs</option>'].concat(DSO_LIST.map(d=>`<option value="${d}">${d}</option>`)).join('');
 }
@@ -1088,29 +1294,38 @@ $('s_code').onchange=()=>{buildPolys();drawMap()};
 $('nedu_cat').onchange=applyNeduCat;
 
 function params(){
-  const sh=normShares({250:+$('sh250').value,400:+$('sh400').value,630:+$('sh630').value});
+  const sh=normShares({160:+$('sh160').value,250:+$('sh250').value,400:+$('sh400').value,630:+$('sh630').value});
   const y=$('ev_year').value,sc=$('ev_scen').value;
   let v2h=+$('v2h').value/100, v2g=+$('v2g').value/100;
   let v2hEff=v2h, v2gEff=v2g, capped=false;
   if(v2h+v2g>1){const s=v2h+v2g;v2hEff=v2h/s;v2gEff=v2g/s;capped=true}
   return {
-    sh,assign:$('assign').value,cos:+$('cos').value/100,limit:+$('limit').value/100,
+    fleetMode:$('fleet_mode').value,sh,assign:$('assign').value,cos:+$('cos').value/100,limit:+$('limit').value/100,
     cv:+$('cv').value/100,z:+$('z').value/10,kc:+$('kc').value/100,kpv:+$('kpv').value/100,pev:+$('pev').value||7.4,
     cons:+$('cons').value/100,pvMult:+$('pv').value/100,evMult:+$('ev').value/100,
     incPubEv:$('pub_ev').checked,evPubMult:+$('pubev').value/100,
     incKvBus:$('kv_bus').checked,kvBusMult:+$('kvbus').value/100,kvProf:$('kv_prof').value||'E2A',
+    hpSync:$('hp_sync').checked,hpPct:+$('hp_pct').value/100,hpType:$('hp_type').value,coldSnap:$('cold_snap').value,
     pvRatio:+$('pvr').value/100,
     evShape:$('evs').value,fpvFallback:+$('fpv').value||2700,
     evKey:(y&&sc)?(y+'_'+sc):'',evLabel:(y&&sc)?(y+' '+sc):'baseline',
     dsoFlt:$('dso_flt').value,
-    v2h,v2g,v2hEff,v2gEff,capped,
+    v2h,v2g,v2hEff,v2gEff,v2gPub:+$('v2g_pub').value/100,capped,
     aEve:+$('aeve').value/100,aDay:+$('aday').value/100,
     pbi:+$('pbi').value||7.4,eRes:+$('eres').value||15,eta:+$('eta').value/100
   };
 }
 function showVals(){
   const P=params();
-  for(const k of CLASSES)$('v_sh'+k).textContent=Math.round(P.sh[k]*100)+'%';
+  const isArch=P.fleetMode==='archetype';
+  for(const k of CLASSES){
+    $('v_sh'+k).textContent=Math.round(P.sh[k]*100)+'%';
+    $('sh'+k).disabled=isArch;
+  }
+  $('fleet_custom_wrap').style.opacity=isArch?'0.45':'1';
+  $('fleet_note').textContent=isArch
+    ? '160/250/400/630 kVA: Rural 25/45/25/5% \u00b7 Suburban 5/30/45/20% \u00b7 Urban 0/10/40/50%.'
+    : 'Uniform weights applied across all districts before station assignment.';
   $('v_cos').textContent=P.cos.toFixed(2);
   $('v_limit').textContent=Math.round(P.limit*100)+'%';
   $('v_cv').textContent=P.cv.toFixed(2);
@@ -1127,16 +1342,21 @@ function showVals(){
   $('kvbus').disabled=!P.incKvBus;$('kv_prof').disabled=!P.incKvBus;
   $('kv_bus_ctrl').style.opacity=P.incKvBus?'1':'0.45';
   $('kv_prof_ctrl').style.opacity=P.incKvBus?'1':'0.45';
+  $('v_hp').textContent=Math.round(P.hpPct*100)+'%';
+  const hpColdKw=P.coldSnap==='extreme'?'~3.4 kW':(P.coldSnap==='mod'?'~2.4 kW':'~1.4 kW');
+  $('hp_note').textContent=`Anchored to CBS district gas share & m3/yr (ref 1,050 m3). Cold peak: All-el ${hpColdKw}, Hybrid max 1.7 kW.`;
   $('v_pvr').textContent=P.pvRatio.toFixed(2);
   $('v_v2h').textContent=Math.round(P.v2hEff*100)+'%';
   $('v_v2g').textContent=Math.round(P.v2gEff*100)+'%';
+  $('v_v2gpub').textContent=Math.round(P.v2gPub*100)+'%';
   $('v_aeve').textContent=Math.round(P.aEve*100)+'%';
   $('v_aday').textContent=Math.round(P.aDay*100)+'%';
   $('v_eta').textContent=Math.round(P.eta*100)+'%';
+  const pubV2gTxt=P.v2gPub>0?` Public AC V2G (11 kW, ${Math.round(P.v2gPub*100)}% of public CPs) also shares capacity.`:'';
   $('flex_note').textContent=P.capped
-    ? `V2H + V2G exceeded 100% \u2014 normalised to ${Math.round(P.v2hEff*100)}% V2H / ${Math.round(P.v2gEff*100)}% V2G of home EVs.`
-    : `V2H offsets own home load only; V2G shares across the transformer. Discharged energy recharges 00\u201306h (\u03b7=${Math.round(P.eta*100)}%).`;
-  $('active_pill').textContent=`${P.evLabel}${P.incPubEv?' +PubEV':''}${P.incKvBus?' +KV('+P.kvProf+')':''} \u00b7 ${P.dsoFlt==='ALL'?'All DSOs':P.dsoFlt} \u00b7 V2H ${Math.round(P.v2hEff*100)}% / V2G ${Math.round(P.v2gEff*100)}%`;
+    ? `V2H + V2G exceeded 100% \u2014 normalised to ${Math.round(P.v2hEff*100)}% V2H / ${Math.round(P.v2gEff*100)}% V2G of home EVs.${pubV2gTxt}`
+    : `V2H offsets own home load only; V2G shares across the transformer.${pubV2gTxt} Recharges 00\u201306h (\u03b7=${Math.round(P.eta*100)}%).`;
+  $('active_pill').textContent=`${P.evLabel}${P.hpPct>0?' +HP '+Math.round(P.hpPct*100)+'%':''}${P.incPubEv?' +PubEV':''}${P.incKvBus?' +KV('+P.kvProf+')':''} \u00b7 ${P.dsoFlt==='ALL'?'All DSOs':P.dsoFlt} \u00b7 V2H ${Math.round(P.v2hEff*100)}% / V2G ${Math.round(P.v2gEff*100)}%${P.v2gPub>0?' (+PubV2G '+Math.round(P.v2gPub*100)+'%)':''}`;
 }
 
 let timer=null,runId=0;
@@ -1144,7 +1364,7 @@ function go(){clearTimeout(timer);timer=setTimeout(run,180)}
 async function run(){
   showVals();if(!MASTER||!NEDU)return;
   const id=++runId,P=params();
-  const B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),N:NEDU.N};
+  const B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),hp:hpSeries(NEDU.N,P.coldSnap,P.hpType),N:NEDU.N};
   const maxhps=+$('maxhps').value||Infinity,exS=$('exSus').checked;
   const dropped={excl:0,sus:0,dso:0,nodata:0,hps:0};ROWS=[];ROW_MAP=new Map();
   let i=0;const t0=performance.now();
@@ -1157,7 +1377,7 @@ async function run(){
     const hps=r.hh/r.S;if(hps>maxhps){dropped.hps++;continue}
     elig.push({id:r.code,r,S:r.S,hps});
   }
-  const alloc=allocate(elig,P.sh,P.assign);
+  const alloc=allocate(elig,P);
   for(const it of elig){
     if(id!==runId)return;
     const m=modelDistrict(it.r,P,B,alloc.get(it.id));
@@ -1173,7 +1393,7 @@ const fmt=(v,d=0)=>isFinite(v)?v.toLocaleString('en-GB',{maximumFractionDigits:d
 
 function summarise(P){
   let S=0,hh=0,oI=0,oE=0,oA=0,o100=0,exI=0,exE=0,boA=0,bexI=0,bexE=0;
-  const arch={},dsoMap={},cls={250:{n:0,nA:0,n100:0,hh:0},400:{n:0,nA:0,n100:0,hh:0},630:{n:0,nA:0,n100:0,hh:0}};
+  const arch={},dsoMap={},cls=Object.fromEntries(CLASSES.map(k=>[k,{n:0,nA:0,n100:0,hh:0}]));
   for(const {r,m} of ROWS){
     S+=m.S;hh+=r.hh;oI+=m.oI;oE+=m.oE;oA+=m.oA;o100+=m.oA100;exI+=m.exI;exE+=m.exE;
     boA+=m.boA;bexI+=m.bexI;bexE+=m.bexE;
@@ -1186,7 +1406,7 @@ function summarise(P){
     for(const k of CLASSES){const c=m.cls[k];cls[k].n+=c.n;cls[k].nA+=c.nA;cls[k].n100+=c.n100;cls[k].hh+=m.hps*c.n}
   }
   const lim=Math.round(P.limit*100);
-  const flexActive=(P.v2hEff+P.v2gEff)>0;
+  const flexActive=(P.v2hEff+P.v2gEff+P.v2gPub)>0;
   const dSt=oA-boA, dStPct=boA>0?(dSt/boA*100):0;
   const dExI=(exI-bexI)/1000, dExE=(exE-bexE)/1000;
   const deltaBadge=(val,unit,pct)=>{
@@ -1258,13 +1478,14 @@ function renderInfo(P){
     <li><b>Base profiles:</b> Official 2027 Energiedatawijzer quarter-hour fractions (<code>AZI_A</code> non-PV consumption, <code>AMI_A</code> PV-home consumption, <code>AMI_I</code> PV feed-in, each normalised to unit annual sum 1.0) scaled by CBS KWB 2024 district annual averages (with 2025_midden baseline home EV energy de-embedded to avoid double-counting).</li>
     <li><b>EV demand:</b> ElaadNL district home charging (<code>elec_MWh_thuis_{year}_{scenario}</code>, currently <b>${P.evLabel}</b>) distributed across the selected daily charging shape${P.incPubEv?`, plus public AC EV charging (<code>elec_MWh_publiek_{year}_{scenario}</code> &times; ${P.evPubMult.toFixed(2)}) using a Dutch bimodal public AC profile (daytime + evening peak) added to mean load and 11 kW charger variance`:' (public AC EV charging currently toggled off)'}.</li>
     <li><b>Small-business KV load:</b> District non-residential Kleinverbruik residual (<code>kv_nonres_kwh</code> = public-scope 5-DSO KV gross delivery excluding non-Enexis PC6s inside IBIS 2024 estates, minus CBS residential and baseline public EV)${P.incKvBus?`, scaled &times; ${P.kvBusMult.toFixed(2)} across NEDU 2027 <b>${P.kvProf}</b> (normalised) and added to mean load and variance`:' (currently toggled off)'}.</li>
-    <li><b>Diversity &amp; dispersion:</b> Station peak at quarter-hour <i>t</i> is <code>n&middot;&mu;(t) + z&middot;&radic;n&middot;&sigma;(t)</code>, evaluated across 41 lognormal quantiles of households-per-station (CV=${P.cv.toFixed(2)}) and assigned 250/400/630 kVA classes.</li>
+    <li><b>Heat pumps &amp; winter cold snap:</b> <b>${Math.round(P.hpPct*100)}%</b> of gas-heated dwellings (<code>dwellings_natural_gas_pct</code>) converted using technology <b>${P.hpType}</b>, scaled by district CBS gas use (<code>avg_natural_gas_m3</code> / 1,050 m3), with a 5-day Jan cold spell (<b>${P.coldSnap}</b>; hybrid capped at 1.7 kW; low CV=0.35 for weather coincidence).</li>
+    <li><b>Diversity &amp; dispersion:</b> Station peak at quarter-hour <i>t</i> is <code>n&middot;&mu;(t) + z&middot;&radic;n&middot;&sigma;(t)</code>, evaluated across 41 lognormal quantiles of households-per-station (CV=${P.cv.toFixed(2)}) and assigned 160/250/400/630 kVA classes (${P.fleetMode==='archetype'?'archetype-calibrated NL fleet':'custom uniform weights'}).</li>
   </ol>
   <h4>2. V2H &amp; V2G Flexibility Dispatch</h4>
   <ul>
-    <li><b>Eligible fleet:</b> Anchored to ElaadNL home charge points (<code>laadpunten_thuis</code>) per district for the chosen year and scenario.</li>
-    <li><b>V2H (behind-the-meter):</b> Discharges during evening peak (17:00&ndash;22:00) only up to the EV owner's own net household import, and soaks own PV export during midday (10:00&ndash;16:00).</li>
-    <li><b>V2G (grid-interactive):</b> Can additionally export to shave neighbours' evening peaks and soak neighbours' midday PV surplus on the same transformer, bounded by bidirectional power (<b>${P.pbi} kW</b>) and plug-in availability (evening <b>${Math.round(P.aEve*100)}%</b>, midday <b>${Math.round(P.aDay*100)}%</b>).</li>
+    <li><b>Eligible fleet:</b> Anchored to ElaadNL home charge points (<code>laadpunten_thuis</code>, <b>${P.pbi} kW</b>) and public AC charge points (<code>laadpunten_publiek</code>, <b>11 kW</b>; currently <b>${Math.round(P.v2gPub*100)}%</b> public AC V2G).</li>
+    <li><b>V2H (behind-the-meter):</b> Discharges via water-filling peak-shaving during evening peak (17:00&ndash;22:00) only up to the EV owner's own net household import, and soaks own PV surplus via water-filling during midday (10:00&ndash;16:00).</li>
+    <li><b>V2G (grid-interactive):</b> Allocates the daily reserve via water-filling peak-shaving across the highest quarter-hours first to shave neighbours' evening peaks and soak midday PV surplus on the same transformer, bounded by bidirectional power (home <b>${P.pbi} kW</b>, public AC <b>11 kW</b>) and plug-in availability (evening <b>${Math.round(P.aEve*100)}%</b>, midday <b>${Math.round(P.aDay*100)}%</b>).</li>
     <li><b>Energy balance &amp; rebound:</b> Daily discharge and soaking are capped at <b>${P.eRes} kWh/EV/day</b>. Energy discharged in the evening is recharged evenly overnight (00:00&ndash;06:00) divided by round-trip efficiency (<b>&eta;=${Math.round(P.eta*100)}%</b>), explicitly surfacing potential night rebound peaks.</li>
   </ul>
   <h4>3. Key Simplifications</h4>
@@ -1283,10 +1504,10 @@ function select(code,scroll){
   $('selnote').innerHTML=(r.reason&&r.reason!=='ok')||r.note?`<div class="note-banner"><b>QA / Investigation:</b> ${r.reason}${r.note?' \u2014 '+r.note:''}</div>`:'';
   const impDelta=m.flexOn?` (base ${fmt(m.bImpKW)} kW)`:'';
   const expDelta=m.flexOn?` (base ${fmt(m.bExpKW)} kW)`:'';
-  const P=params(),B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),N:NEDU.N};
+  const P=params(),B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),hp:hpSeries(NEDU.N,P.coldSnap,P.hpType),N:NEDU.N};
   $('selstats').innerHTML=[
     {k:'Households / Stations',v:`${fmt(r.hh)} / ${fmt(m.S)} (${fmt(m.hps,1)} hh/st)`},
-    {k:'Solar PV, EV &amp; Small-Bus. KV',v:`PV ${fmt(m.p*100,1)}%${m.pvEst?' (est)':''} \u00b7 ${fmt(m.cpHome)} home EV${P.incPubEv?' \u00b7 '+fmt(m.evPubMWh,0)+' MWh pub':''}${P.incKvBus?' \u00b7 '+fmt(m.kvNrMWh,0)+' MWh KV':''}`},
+    {k:'Solar PV, EV &amp; Heating',v:`PV ${fmt(m.p*100,1)}%${m.pvEst?' (est)':''} \u00b7 ${fmt(m.cpHome)} home / ${fmt(m.cpPub)} pub CP \u00b7 HP ${fmt(m.fHp*100,1)}%`},
     {k:'Peak Import (avg st + z\u00b7\u03c3)',v:`${fmt(m.impKW)} kW (${fmt(m.uImp)}%)${impDelta}`},
     {k:'Peak Feed-in (avg st + z\u00b7\u03c3)',v:`${fmt(m.expKW)} kW (${fmt(m.uExp)}%)${expDelta}`},
     {k:'Overloaded Stations',v:`${fmt(m.oA,1)} / ${fmt(m.S)} (${m.flexOn?'relieved '+fmt(m.relieved,1):'base'})`}
@@ -1300,7 +1521,7 @@ function select(code,scroll){
 }
 $('btn_zoom').onclick=()=>{if(SEL&&POLYS){showTab('map');zoomTo(SEL)}};
 
-const CCOL={250:'#0284c7',400:'#d97706',630:'#dc2626'};
+const CCOL={160:'#7c3aed',250:'#0284c7',400:'#d97706',630:'#dc2626'};
 function drawChart(cv,title,base,mean,env,P,m){
   const dpr=window.devicePixelRatio||1;
   const W=cv.clientWidth||420,H=240;
@@ -1458,9 +1679,13 @@ $('csv').onclick=()=>{
   const lines=[COLS.map(c=>c[1]).join(';'),...ROWS.map(x=>COLS.map(c=>{const v=rowVal(x,c[0]);return q(typeof v==='number'?String(+v.toFixed(3)).replace('.',','):v)}).join(';'))];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='lv_grid_flex_results_v4.csv';a.click();
 };
-for(const id of ['ev_year','ev_scen','dso_flt','v2h','v2g','aeve','aday','pbi','eres','eta','sh250','sh400','sh630','assign','cos','limit','cv','z','kc','kpv','pev','cons','pv','ev','pub_ev','pubev','kv_bus','kvbus','kv_prof','pvr','evs','fpv','exSus','maxhps']){
+for(const id of ['dso_flt','v2h','v2g','v2g_pub','aeve','aday','pbi','eres','eta','fleet_mode','sh160','sh250','sh400','sh630','assign','cos','limit','cv','z','kc','kpv','pev','cons','pv','ev','pub_ev','pubev','kv_bus','kvbus','kv_prof','hp_type','cold_snap','pvr','evs','fpv','exSus','maxhps']){
   $(id).oninput=()=>{showVals();go()};
 }
+for(const id of ['ev_year','ev_scen','hp_sync']){
+  $(id).oninput=()=>{syncHpToScenario();showVals();go()};
+}
+$('hp_pct').oninput=()=>{if($('hp_sync').checked)$('hp_sync').checked=false;showVals();go()};
 for(const [d,f,fn,multi] of [['d_m','f_m',loadMaster],['d_n','f_n',loadNedu],['d_s','f_s',loadShape,true]]){
   const give=fl=>fl[0]&&(multi?fn(fl):fn(fl[0]));$(f).onchange=e=>give(e.target.files);
   $(d).ondragover=e=>{e.preventDefault()};$(d).ondrop=e=>{e.preventDefault();give(e.dataTransfer.files)};
