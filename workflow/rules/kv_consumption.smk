@@ -2,6 +2,7 @@ KV_YEAR = config["kv"]["year"]
 PC6_YEAR = config["kv"]["cbs_pc6_year"]
 PC6_GEO_YEAR = config["kv"]["cbs_pc6_geo_year"]
 IBIS_YEAR = config["industrial_estates"]["ibis_year"]
+BBG_YEAR = config["greenhouses"]["year"]
 
 
 rule fetch_cbs_pc6:
@@ -15,14 +16,24 @@ rule fetch_cbs_pc6:
         "../scripts/fetch_cbs_pc6.py"
 
 
-rule build_pc6_ibis_lookup:
-    input:
-        ibis=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.gpkg",
+rule fetch_cbs_pc6_geo:
     output:
         raw_zip=f"data/raw/cbs_pc6_geo_{PC6_GEO_YEAR}.zip",
-        parquet=f"data/processed/pc6_ibis_flag_{PC6_GEO_YEAR}.parquet",
     params:
         url=config["kv"]["cbs_pc6_geo_url"],
+        year=PC6_GEO_YEAR,
+    script:
+        "../scripts/fetch_cbs_pc6_geo.py"
+
+
+rule build_pc6_ibis_lookup:
+    input:
+        raw_zip=f"data/raw/cbs_pc6_geo_{PC6_GEO_YEAR}.zip",
+        ibis=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.gpkg",
+        greenhouses=f"data/raw/bbg_glastuinbouw_{BBG_YEAR}.gpkg",
+    output:
+        parquet=f"data/processed/pc6_ibis_flag_{PC6_GEO_YEAR}.parquet",
+    params:
         year=PC6_GEO_YEAR,
     script:
         "../scripts/build_pc6_ibis_lookup.py"

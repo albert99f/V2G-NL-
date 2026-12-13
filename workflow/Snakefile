@@ -10,6 +10,7 @@ include: "rules/elaadnl.smk"
 include: "rules/cbs_pdok.smk"
 include: "rules/dso_substations.smk"
 include: "rules/kv_consumption.smk"
+include: "rules/validation.smk"
 include: "rules/master.smk"
 
 rule all:
@@ -23,6 +24,8 @@ rule all:
         f"data/processed/qa_dso_substations_{CBS_YEAR}.txt",
         f"data/processed/district_kv_consumption_{CBS_YEAR}.parquet",
         f"data/processed/qa_kv_consumption_{CBS_YEAR}.txt",
+        f"data/processed/district_dso_congestion_{CBS_YEAR}.parquet",
+        f"data/processed/qa_capaciteitskaart_{CBS_YEAR}.txt",
         f"data/processed/district_master_{CBS_YEAR}.parquet",
         f"data/processed/district_master_{CBS_YEAR}.xlsx",
         f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",

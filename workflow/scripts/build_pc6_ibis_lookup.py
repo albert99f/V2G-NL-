@@ -11,36 +11,14 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dso_utils import ensure_rd_new
 
-url = snakemake.params.url
 pc6_geo_year = int(snakemake.params.year)
 ibis_path = Path(snakemake.input.ibis).resolve()
-raw_zip = Path(snakemake.output.raw_zip).resolve()
+gh_path = Path(snakemake.input.greenhouses).resolve()
+raw_zip = Path(snakemake.input.raw_zip).resolve()
 out_parquet = Path(snakemake.output.parquet).resolve()
 
-raw_zip.parent.mkdir(parents=True, exist_ok=True)
 out_parquet.parent.mkdir(parents=True, exist_ok=True)
-
-sess = requests.Session()
-sess.headers.update({"User-Agent": "Mozilla/5.0 (TUDelft-V2G-NL-Pipeline)"})
-
-print(f"[CBS PC6 Geo {pc6_geo_year}] Downloading {url} ...")
-for attempt in range(4):
-    try:
-        with sess.get(url, stream=True, timeout=300) as r:
-            r.raise_for_status()
-            tmp = raw_zip.with_suffix(".zip.part")
-            with open(tmp, "wb") as f:
-                for chunk in r.iter_content(chunk_size=1024 * 1024):
-                    if chunk:
-                        f.write(chunk)
-            tmp.replace(raw_zip)
-        break
-    except Exception:
-        if attempt == 3:
-            raise
-        time.sleep(2 ** attempt)
-
-print(f"[CBS PC6 Geo {pc6_geo_year}] Saved {raw_zip.name} ({raw_zip.stat().st_size / 1e6:.2f} MB)")
+print(f"[CBS PC6 Geo {pc6_geo_year}] Reading cached archive {raw_zip.name} ({raw_zip.stat().st_size / 1e6:.2f} MB)...", flush=True)
 
 
 def extract_geo_source(archive_path: Path, target_dir: Path) -> Path:
@@ -99,24 +77,37 @@ pc6_gdf = pc6_gdf[pc6_gdf.geometry.notna() & (~pc6_gdf.geometry.is_empty)].copy(
 ibis = gpd.read_file(ibis_path)[["geometry"]]
 ibis = ensure_rd_new(ibis)
 
-joined = gpd.sjoin(
+gh = gpd.read_file(gh_path)[["geometry"]]
+gh = ensure_rd_new(gh)
+
+joined_ind = gpd.sjoin(
     pc6_gdf[["pc6", "geometry"]],
     ibis[["geometry"]],
     how="left",
     predicate="intersects",
 )
-joined["in_industrial_estate"] = joined["index_right"].notna()
-res = (
-    joined.groupby("pc6", as_index=False)["in_industrial_estate"]
-    .any()
-    .sort_values("pc6")
-    .reset_index(drop=True)
+joined_ind["in_ibis"] = joined_ind["index_right"].notna()
+res_ind = joined_ind.groupby("pc6", as_index=False)["in_ibis"].any()
+
+joined_gh = gpd.sjoin(
+    pc6_gdf[["pc6", "geometry"]],
+    gh[["geometry"]],
+    how="left",
+    predicate="intersects",
 )
+joined_gh["in_greenhouse"] = joined_gh["index_right"].notna()
+res_gh = joined_gh.groupby("pc6", as_index=False)["in_greenhouse"].any()
+
+res = res_ind.merge(res_gh, on="pc6", how="inner")
+res["in_industrial_estate"] = res["in_ibis"] | res["in_greenhouse"]
+res = res.sort_values("pc6").reset_index(drop=True)
 res.to_parquet(out_parquet, index=False)
 
 n_tot = len(res)
-n_ibis = int(res["in_industrial_estate"].sum())
+n_ibis = int(res["in_ibis"].sum())
+n_gh = int(res["in_greenhouse"].sum())
+n_comb = int(res["in_industrial_estate"].sum())
 print(
     f"[CBS PC6 Geo {pc6_geo_year}] Saved {n_tot:,} unique PC6 -> "
-    f"{n_ibis:,} ({n_ibis / max(1, n_tot) * 100:.2f}%) inside IBIS industrial estates -> {out_parquet}"
+    f"IBIS={n_ibis:,}, BBG_GH={n_gh:,}, combined={n_comb:,} ({n_comb / max(1, n_tot) * 100:.2f}%) -> {out_parquet}"
 )

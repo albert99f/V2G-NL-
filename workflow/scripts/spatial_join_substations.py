@@ -8,6 +8,8 @@ dso_gpkgs = list(snakemake.input.dso_gpkgs)
 dso_metas = list(snakemake.input.dso_metas)
 industrial_path = snakemake.input.industrial_estates
 industrial_meta_path = snakemake.input.industrial_meta
+greenhouse_path = snakemake.input.greenhouses
+greenhouse_meta_path = snakemake.input.greenhouses_meta
 pdok_path = snakemake.input.pdok
 cbs_path = snakemake.input.cbs
 elaad_path = snakemake.input.elaad
@@ -33,6 +35,10 @@ if str(wijken.crs).upper() != "EPSG:28992":
 industrial = gpd.read_file(industrial_path)
 if str(industrial.crs).upper() != "EPSG:28992":
     industrial = industrial.to_crs("EPSG:28992")
+
+greenhouses = gpd.read_file(greenhouse_path)
+if str(greenhouses.crs).upper() != "EPSG:28992":
+    greenhouses = greenhouses.to_crs("EPSG:28992")
 
 # 3. Three-step deterministic spatial join to CBS districts (within -> intersects boundary -> nearest <= 100m)
 j1 = gpd.sjoin(stations[["station_uid", "geometry"]], wijken[["district_code", "geometry"]], how="left", predicate="within")
@@ -88,11 +94,26 @@ ind_flag = pd.DataFrame({
 stations = stations.merge(ind_flag, on="station_uid", how="left")
 stations["in_industrial_estate"] = stations["in_industrial_estate"].fillna(False).astype(bool)
 
+gh_join = gpd.sjoin(
+    stations[["station_uid", "geometry"]],
+    greenhouses[["geometry"]],
+    how="left",
+    predicate="intersects",
+)
+gh_join = gh_join.drop_duplicates(subset=["station_uid"], keep="first")
+gh_flag = pd.DataFrame({
+    "station_uid": gh_join["station_uid"],
+    "in_greenhouse": gh_join["index_right"].notna(),
+})
+stations = stations.merge(gh_flag, on="station_uid", how="left")
+stations["in_greenhouse"] = stations["in_greenhouse"].fillna(False).astype(bool)
+
 is_enexis = stations["dso"].eq("Enexis")
-stations["is_public_lv_est"] = is_enexis | (~stations["in_industrial_estate"])
-stations["public_lv_source"] = "non_enexis_outside_industrial"
+stations["is_public_lv_est"] = is_enexis | ((~stations["in_industrial_estate"]) & (~stations["in_greenhouse"]))
+stations["public_lv_source"] = "non_enexis_outside_industrial_greenhouse"
 stations.loc[is_enexis, "public_lv_source"] = "enexis_native_public"
 stations.loc[(~is_enexis) & stations["in_industrial_estate"], "public_lv_source"] = "non_enexis_in_industrial_excluded"
+stations.loc[(~is_enexis) & (~stations["in_industrial_estate"]) & stations["in_greenhouse"], "public_lv_source"] = "non_enexis_in_greenhouse_excluded"
 
 Path(out_gpkg).parent.mkdir(parents=True, exist_ok=True)
 stations.to_file(out_gpkg, layer="substations", driver="GPKG")
@@ -112,10 +133,16 @@ matched_pub = matched[matched["is_public_lv_est"]].copy()
 tot = matched.groupby("district_code").size().rename("n_substations_total")
 pub_tot = matched_pub.groupby("district_code").size().rename("n_substations_public_est")
 ind_excl = (
-    matched[~matched["is_public_lv_est"]]
+    matched[(~matched["is_public_lv_est"]) & matched["in_industrial_estate"]]
     .groupby("district_code")
     .size()
     .rename("n_substations_industrial_excluded")
+)
+gh_excl = (
+    matched[(~matched["is_public_lv_est"]) & (~matched["in_industrial_estate"]) & matched["in_greenhouse"]]
+    .groupby("district_code")
+    .size()
+    .rename("n_substations_greenhouse_excluded")
 )
 
 by_dso = matched.pivot_table(
@@ -138,12 +165,14 @@ dist = (
     dist.merge(tot, on="district_code", how="left")
     .merge(pub_tot, on="district_code", how="left")
     .merge(ind_excl, on="district_code", how="left")
+    .merge(gh_excl, on="district_code", how="left")
     .merge(by_dso, on="district_code", how="left")
 )
 count_cols = [
     "n_substations_total",
     "n_substations_public_est",
     "n_substations_industrial_excluded",
+    "n_substations_greenhouse_excluded",
 ] + list(rename_map.values())
 for col in count_cols:
     dist[col] = dist[col].fillna(0).astype("int64")
@@ -171,28 +200,34 @@ dist.to_parquet(out_parquet, index=False)
 
 # 6. Build comprehensive QA report
 ind_meta = json.loads(Path(industrial_meta_path).read_text(encoding="utf-8"))
+gh_meta = json.loads(Path(greenhouse_meta_path).read_text(encoding="utf-8"))
 lines = []
 lines.append(f"=== DSO MV/LV SUBSTATIONS & SPATIAL JOIN QA (CBS YEAR {cbs_year}) ===")
 lines.append(f"Total stations loaded (5 DSOs): {len(stations):,}")
 lines.append(
     f"Estimated public LV stations:   {int(stations['is_public_lv_est'].sum()):,} "
-    f"(excluded non-Enexis in IBIS industrial estates: {int((~stations['is_public_lv_est']).sum()):,})"
+    f"(excluded non-Enexis in IBIS/BBG greenhouse: {int((~stations['is_public_lv_est']).sum()):,})"
 )
 lines.append(
     f"Industrial estate layer:        {ind_meta.get('source')} "
     f"({ind_meta.get('valid_polygon_rows', 0):,} polygons, {ind_meta.get('total_area_km2', 0):,.1f} km2)"
 )
+lines.append(
+    f"Greenhouse layer:               {gh_meta.get('source')} "
+    f"({gh_meta.get('valid_polygon_rows', 0):,} polygons, {gh_meta.get('total_area_km2', 0):,.1f} km2)"
+)
 lines.append("")
-lines.append("--- 1. PER-DSO COUNTS, INDUSTRIAL ESTATE TAGGING & JOIN METHODS ---")
+lines.append("--- 1. PER-DSO COUNTS, INDUSTRIAL/GREENHOUSE TAGGING & JOIN METHODS ---")
 for dso_name, grp in stations.groupby("dso", sort=False):
     jm = grp["join_method"].value_counts().to_dict()
     n_tot = len(grp)
     n_in_ind = int(grp["in_industrial_estate"].sum())
+    n_in_gh = int(grp["in_greenhouse"].sum())
     n_excl = int((~grp["is_public_lv_est"]).sum())
     n_pub = int(grp["is_public_lv_est"].sum())
     note = " (native public filter preserved)" if dso_name == "Enexis" else ""
     lines.append(
-        f"  {dso_name:<16} raw={n_tot:>6,} | in_ibis={n_in_ind:>5,} | "
+        f"  {dso_name:<16} raw={n_tot:>6,} | in_ibis={n_in_ind:>5,} | in_bbg_gh={n_in_gh:>4,} | "
         f"excl={n_excl:>5,} ({n_excl/n_tot*100:>4.1f}%) | public_est={n_pub:>6,}{note} | {jm}"
     )
 

@@ -61,6 +61,7 @@ rule fetch_dso_westland:
 
 
 IBIS_YEAR = config["industrial_estates"]["ibis_year"]
+BBG_YEAR = config["greenhouses"]["year"]
 
 
 rule fetch_industrial_estates:
@@ -73,6 +74,19 @@ rule fetch_industrial_estates:
         year=IBIS_YEAR,
     script:
         "../scripts/fetch_ibis_industrial.py"
+
+
+rule fetch_greenhouses_bbg:
+    output:
+        gpkg=f"data/raw/bbg_glastuinbouw_{BBG_YEAR}.gpkg",
+        meta=f"data/raw/bbg_glastuinbouw_{BBG_YEAR}.meta.json",
+    params:
+        url=config["greenhouses"]["ogc_url"],
+        cql_filter=config["greenhouses"]["filter"],
+        year=BBG_YEAR,
+        page_size=config["greenhouses"]["page_size"],
+    script:
+        "../scripts/fetch_bbg_greenhouses.py"
 
 
 rule spatial_join_substations:
@@ -93,6 +107,8 @@ rule spatial_join_substations:
         ],
         industrial_estates=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.gpkg",
         industrial_meta=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.meta.json",
+        greenhouses=f"data/raw/bbg_glastuinbouw_{BBG_YEAR}.gpkg",
+        greenhouses_meta=f"data/raw/bbg_glastuinbouw_{BBG_YEAR}.meta.json",
         pdok=f"data/processed/pdok_wijken_{CBS_YEAR}.gpkg",
         cbs=f"data/processed/cbs_kwb_districts_{CBS_YEAR}.parquet",
         elaad="data/processed/elaadnl_districts.parquet",

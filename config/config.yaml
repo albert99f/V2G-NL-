@@ -58,6 +58,14 @@ dso:
 industrial_estates:
   ibis_url: https://www.bij12.nl/wp-content/uploads/2026/10/IBIS-2024.zip
   ibis_year: 2024
+greenhouses:
+  ogc_url: https://api.pdok.nl/cbs/bestand-bodemgebruik-2017/ogc/v1/collections/bbg2017/items
+  filter: categorie = 'Glastuinbouw'
+  year: 2017
+  page_size: 1000
+validation:
+  capaciteitskaart_url: https://services.arcgis.com/nSZVuSZjHpEZZbRo/arcgis/rest/services/Capaciteitskaart_elektriciteitsnet_v2_afname/FeatureServer/0
+  page_size: 500
 kv:
   year: 2026
   cbs_pc6_url: https://download.cbs.nl/postcode/2024-cbs-pc6huisnr20240801_buurt_20250218.zip

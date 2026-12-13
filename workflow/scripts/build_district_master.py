@@ -6,6 +6,7 @@ import pandas as pd
 cbs_path = snakemake.input.cbs
 sub_path = snakemake.input.substations
 kv_path = snakemake.input.kv
+cap_path = snakemake.input.dso_cap
 elaad_path = snakemake.input.elaad
 pdok_path = snakemake.input.pdok
 overrides_path = snakemake.input.overrides
@@ -33,6 +34,7 @@ sub_cols = [
     "n_substations_total",
     "n_substations_public_est",
     "n_substations_industrial_excluded",
+    "n_substations_greenhouse_excluded",
     "n_substations_liander",
     "n_substations_enexis",
     "n_substations_stedin",
@@ -49,6 +51,10 @@ assert len(df) == len(cbs), "Inner merge dropped districts!"
 kv_df = pd.read_parquet(kv_path)
 df = df.merge(kv_df, on="district_code", how="left")
 assert len(df) == len(cbs), "KV merge altered row count!"
+
+cap_df = pd.read_parquet(cap_path)
+df = df.merge(cap_df, on="district_code", how="left")
+assert len(df) == len(cbs), "Capaciteitskaart merge altered row count!"
 
 # 2. Load ElaadNL baseline + full year x scenario matrix
 con = duckdb.connect()
@@ -132,7 +138,7 @@ for _, r in df.iterrows():
         if raw_st > 0:
             excl_reasons.append("only_industrial_substations")
             notes.append(
-                f"All {int(raw_st)} matched substations lie inside IBIS industrial estates (0 estimated public LV stations)."
+                f"All {int(raw_st)} matched substations lie inside IBIS industrial estates or BBG greenhouses (0 estimated public LV stations)."
             )
         else:
             excl_reasons.append("zero_substations")
@@ -217,6 +223,7 @@ front_cols = [
     "n_substations_public_est",
     "n_substations_total",
     "n_substations_industrial_excluded",
+    "n_substations_greenhouse_excluded",
     "households_per_substation",
     "dwellings_per_substation",
     "households_per_substation_raw",
@@ -235,6 +242,15 @@ front_cols = [
     "kv_nonres_kwh",
     "kv_coverage",
     "kv_nonres_clamped_zero",
+    "cap_voedingsgebied",
+    "cap_rnb",
+    "cap_afname_code",
+    "cap_opwek_code",
+    "cap_afname_max",
+    "cap_opwek_max",
+    "cap_wachtrij_afname_mw",
+    "cap_wachtrij_invoeding_mw",
+    "cap_dom_share_pct",
     "elec_MWh_thuis",
     "n_ev",
     "reliability",
@@ -255,6 +271,10 @@ meta_rows = [
     ("substation_count_new / n_substations_public_est", "Estimated public MV/LV transformer substations (Enexis native public filter; non-Enexis excludes stations inside IBIS 2024 industrial estates)", "5 DSOs + BIJ12 IBIS 2024"),
     ("n_substations_total", "Raw count of all matched MV/LV substations before industrial-estate filtering", "5 DSOs (Liander, Enexis, Stedin, Coteq, Westland)"),
     ("n_substations_industrial_excluded", "Non-Enexis substations excluded because they fall inside IBIS 2024 industrial estates", "5 DSOs + BIJ12 IBIS 2024"),
+    ("n_substations_greenhouse_excluded", "Non-Enexis substations excluded because they fall inside CBS BBG 2017 Glastuinbouw polygons (outside IBIS)", "5 DSOs + CBS BBG 2017"),
+    ("cap_voedingsgebied / cap_rnb", "Dominant Netbeheer Nederland Capaciteitskaart v2 feeder area & DSO name", "Netbeheer NL Capaciteitskaart v2"),
+    ("cap_afname_code / cap_opwek_code", "Official DSO congestion code (0=available, 1=limited, 2=investigation+queue, 3=shortage+queue, -1=pending)", "Netbeheer NL Capaciteitskaart v2"),
+    ("cap_wachtrij_afname_mw / cap_wachtrij_invoeding_mw", "Published queue MW for import (afname) and feed-in (invoeding) in dominant feeder area", "Netbeheer NL Capaciteitskaart v2"),
     ("avg_electricity_consumption_kwh", "Alias of CBS avg_electricity_delivery_kwh (kWh/yr per dwelling)", "CBS KWB 85984NED"),
     ("avg_electricity_feed_in_kwh", "Average electricity feed-in per dwelling (kWh/yr)", "CBS KWB 85984NED"),
     ("dwellings_with_solar_pv", "Share of dwellings with solar PV (%)", "CBS KWB 85984NED"),
