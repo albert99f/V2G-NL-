@@ -62,6 +62,8 @@ kv:
   year: 2026
   cbs_pc6_url: https://download.cbs.nl/postcode/2024-cbs-pc6huisnr20240801_buurt_20250218.zip
   cbs_pc6_year: 2024
+  cbs_pc6_geo_url: https://download.cbs.nl/postcode/2026-cbs_pc6_2025_v1.zip
+  cbs_pc6_geo_year: 2025
   dso:
     liander:
       url: https://www.liander.nl/-/media/files/open-data/kleinverbruikdata/verbruiksdata-kv-2026.csv?v=1&d=20260610T123456Z

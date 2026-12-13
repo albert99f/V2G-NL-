@@ -1,5 +1,7 @@
 KV_YEAR = config["kv"]["year"]
 PC6_YEAR = config["kv"]["cbs_pc6_year"]
+PC6_GEO_YEAR = config["kv"]["cbs_pc6_geo_year"]
+IBIS_YEAR = config["industrial_estates"]["ibis_year"]
 
 
 rule fetch_cbs_pc6:
@@ -11,6 +13,19 @@ rule fetch_cbs_pc6:
         year=PC6_YEAR,
     script:
         "../scripts/fetch_cbs_pc6.py"
+
+
+rule build_pc6_ibis_lookup:
+    input:
+        ibis=f"data/raw/ibis_bedrijventerreinen_{IBIS_YEAR}.gpkg",
+    output:
+        raw_zip=f"data/raw/cbs_pc6_geo_{PC6_GEO_YEAR}.zip",
+        parquet=f"data/processed/pc6_ibis_flag_{PC6_GEO_YEAR}.parquet",
+    params:
+        url=config["kv"]["cbs_pc6_geo_url"],
+        year=PC6_GEO_YEAR,
+    script:
+        "../scripts/build_pc6_ibis_lookup.py"
 
 
 rule fetch_kv_liander:
@@ -71,6 +86,7 @@ rule harmonise_kv_consumption:
         coteq=f"data/raw/kv/coteq_kv_{KV_YEAR}.csv",
         westland=f"data/raw/kv/westland_kv_{KV_YEAR}.csv",
         pc6=f"data/processed/cbs_pc6_wijk_{PC6_YEAR}.parquet",
+        pc6_ibis=f"data/processed/pc6_ibis_flag_{PC6_GEO_YEAR}.parquet",
         cbs=f"data/processed/cbs_kwb_districts_{CBS_YEAR}.parquet",
         elaad="data/processed/elaadnl_districts.parquet",
     output:

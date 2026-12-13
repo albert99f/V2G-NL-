@@ -292,7 +292,7 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
           <select id="dso_flt"><option value="ALL">All DSOs</option></select>
         </div>
         <div class="row-ctrl">
-          <label><input type="checkbox" id="exSus"> Exclude SUSPECT districts</label>
+          <label><input type="checkbox" id="exSus" checked> Exclude SUSPECT districts</label>
         </div>
         <div class="row-ctrl" style="margin-bottom:0">
           <label>Max hh/station filter</label>
@@ -660,7 +660,12 @@ function parseNeduXlsx(rows){
   const N=data.length;if(N!==35040&&N!==35136)throw new Error('Expected 35040/35136 steps, got '+N);
   const get=c=>{const a=new Float64Array(N);for(let i=0;i<N;i++)a[i]=numv(data[i][c]);return a};
   const o={N,c0:get(map.noA),c1:get(map.pvA),i1:get(map.pvI),source:'xlsx'};
-  const sum=a=>a.reduce((s,v)=>s+v,0);o.sums={c0:sum(o.c0),c1:sum(o.c1),i1:sum(o.i1)};
+  const sum=a=>a.reduce((s,v)=>s+v,0);
+  const s0=sum(o.c0),s1=sum(o.c1),si=sum(o.i1);
+  if(s0>0)for(let i=0;i<N;i++)o.c0[i]/=s0;
+  if(s1>0)for(let i=0;i<N;i++)o.c1[i]/=s1;
+  if(si>0)for(let i=0;i<N;i++)o.i1[i]/=si;
+  o.sums={c0:s0,c1:s1,i1:si};
   return o;
 }
 
@@ -700,9 +705,10 @@ function parseNeduCsvAll(text){
     for(let i=0;i<N;i++){c0[i]=parseFloat(dataLines[i][m.noA]);c1[i]=parseFloat(dataLines[i][m.pvA]);i1[i]=parseFloat(dataLines[i][m.pvI])}
     const sum=a=>a.reduce((s,v)=>s+v,0);
     const s0=sum(c0),s1=sum(c1),si=sum(i1);
-    const norm=new Float64Array(N);
-    if(s0>0)for(let i=0;i<N;i++)norm[i]=c0[i]/s0;
-    out[cat]={N,c0,c1,i1,norm,source:'csv:'+cat,sums:{c0:s0,c1:s1,i1:si}};
+    if(s0>0)for(let i=0;i<N;i++)c0[i]/=s0;
+    if(s1>0)for(let i=0;i<N;i++)c1[i]/=s1;
+    if(si>0)for(let i=0;i<N;i++)i1[i]/=si;
+    out[cat]={N,c0,c1,i1,norm:c0,source:'csv:'+cat,sums:{c0:s0,c1:s1,i1:si}};
   }
   return out;
 }
@@ -768,7 +774,9 @@ function modelDistrict(r,P,B,sh){
   const hps=N/S;let p=r.pv;let pvEst=false;
   const Fm=(isNaN(r.F)?0:r.F)*P.pvMult;
   if(isNaN(p)){p=Math.min(1,(isNaN(r.F)?0:r.F)/P.fpvFallback);pvEst=true}
-  const ratio=P.pvRatio,C=r.C*P.cons,Cnp=C/((1-p)+p*ratio),Cpv=Cnp*ratio;
+  const evBaseMWh=activeVal(r.evMap,0,'2025_midden');
+  const evBaseH=(!isNaN(evBaseMWh)&&evBaseMWh>0)?Math.min(r.C*0.5,evBaseMWh*1000/N):0;
+  const ratio=P.pvRatio,C=Math.max(0,r.C-evBaseH)*P.cons,Cnp=C/((1-p)+p*ratio),Cpv=Cnp*ratio;
   const Fpv=p>0?Fm/p:0;
   const evMWh=activeVal(r.evMap,r.evE,P.evKey);
   const evPubMWhRaw=activeVal(r.evPubMap,r.evPubE,P.evKey);
@@ -1247,9 +1255,9 @@ function renderInfo(P){
   $('infot').innerHTML=`
   <h4>1. Core Load &amp; Diversity Model</h4>
   <ol>
-    <li><b>Base profiles:</b> Official 2027 Energiedatawijzer quarter-hour fractions (<code>AZI_A</code> non-PV consumption, <code>AMI_A</code> PV-home consumption, <code>AMI_I</code> PV feed-in) scaled by CBS KWB 2024 district annual averages.</li>
+    <li><b>Base profiles:</b> Official 2027 Energiedatawijzer quarter-hour fractions (<code>AZI_A</code> non-PV consumption, <code>AMI_A</code> PV-home consumption, <code>AMI_I</code> PV feed-in, each normalised to unit annual sum 1.0) scaled by CBS KWB 2024 district annual averages (with 2025_midden baseline home EV energy de-embedded to avoid double-counting).</li>
     <li><b>EV demand:</b> ElaadNL district home charging (<code>elec_MWh_thuis_{year}_{scenario}</code>, currently <b>${P.evLabel}</b>) distributed across the selected daily charging shape${P.incPubEv?`, plus public AC EV charging (<code>elec_MWh_publiek_{year}_{scenario}</code> &times; ${P.evPubMult.toFixed(2)}) using a Dutch bimodal public AC profile (daytime + evening peak) added to mean load and 11 kW charger variance`:' (public AC EV charging currently toggled off)'}.</li>
-    <li><b>Small-business KV load:</b> District non-residential Kleinverbruik residual (<code>kv_nonres_kwh</code> = 5-DSO KV gross delivery minus CBS residential minus baseline public EV)${P.incKvBus?`, scaled &times; ${P.kvBusMult.toFixed(2)} across NEDU 2027 <b>${P.kvProf}</b> (normalised) and added to mean load and variance`:' (currently toggled off)'}.</li>
+    <li><b>Small-business KV load:</b> District non-residential Kleinverbruik residual (<code>kv_nonres_kwh</code> = public-scope 5-DSO KV gross delivery excluding non-Enexis PC6s inside IBIS 2024 estates, minus CBS residential and baseline public EV)${P.incKvBus?`, scaled &times; ${P.kvBusMult.toFixed(2)} across NEDU 2027 <b>${P.kvProf}</b> (normalised) and added to mean load and variance`:' (currently toggled off)'}.</li>
     <li><b>Diversity &amp; dispersion:</b> Station peak at quarter-hour <i>t</i> is <code>n&middot;&mu;(t) + z&middot;&radic;n&middot;&sigma;(t)</code>, evaluated across 41 lognormal quantiles of households-per-station (CV=${P.cv.toFixed(2)}) and assigned 250/400/630 kVA classes.</li>
   </ol>
   <h4>2. V2H &amp; V2G Flexibility Dispatch</h4>

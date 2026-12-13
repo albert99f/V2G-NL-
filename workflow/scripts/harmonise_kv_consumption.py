@@ -10,6 +10,7 @@ in_stedin = Path(snakemake.input.stedin)
 in_coteq = Path(snakemake.input.coteq)
 in_westland = Path(snakemake.input.westland)
 in_pc6 = Path(snakemake.input.pc6)
+in_pc6_ibis = Path(snakemake.input.pc6_ibis)
 in_cbs = Path(snakemake.input.cbs)
 in_elaad = Path(snakemake.input.elaad)
 
@@ -151,27 +152,39 @@ neg_rows = int((kv_all["kwh_gross"] < 0).sum())
 if neg_rows > 0:
     kv_all["kwh_gross"] = kv_all["kwh_gross"].clip(lower=0.0)
 
-# 2. Load CBS PC6 -> district_code lookup (sorted for fast range search)
+# 2. Load CBS PC6 -> district_code lookup & IBIS industrial flag (sorted for fast range search)
 pc6_df = pd.read_parquet(in_pc6).sort_values("pc6").reset_index(drop=True)
+pc6_ibis_df = pd.read_parquet(in_pc6_ibis)
+ibis_pc6_set = set(pc6_ibis_df.loc[pc6_ibis_df["in_industrial_estate"].astype(bool), "pc6"])
+pc6_df["in_ibis"] = pc6_df["pc6"].isin(ibis_pc6_set)
+
 sorted_pc6 = pc6_df["pc6"].to_numpy(dtype=str)
 sorted_wk = pc6_df["district_code"].to_numpy(dtype=str)
 sorted_wt = pc6_df["n_addresses"].to_numpy(dtype=np.float64)
+sorted_in_ibis = pc6_df["in_ibis"].to_numpy(dtype=bool)
 
 exact_pc6_map = dict(zip(sorted_pc6, sorted_wk))
 
-# Precompute PC4 -> list of (district_code, weight_share) for fallback
-pc4_series = pc6_df["pc6"].str.slice(0, 4)
-pc4_grp = pc6_df.groupby([pc4_series, "district_code"], as_index=False)["n_addresses"].sum()
-pc4_tot = pc4_grp.groupby("pc6")["n_addresses"].transform("sum")
+# Precompute PC4 -> list of (district_code, weight_share, ibis_share) for fallback
+pc6_df["pc4"] = pc6_df["pc6"].str.slice(0, 4)
+pc6_df["n_addr_ibis"] = np.where(pc6_df["in_ibis"], pc6_df["n_addresses"], 0.0)
+pc4_grp = pc6_df.groupby(["pc4", "district_code"], as_index=False)[["n_addresses", "n_addr_ibis"]].sum()
+pc4_tot = pc4_grp.groupby("pc4")["n_addresses"].transform("sum")
 pc4_grp["share"] = pc4_grp["n_addresses"] / pc4_tot
-pc4_map: dict[str, list[tuple[str, float]]] = defaultdict(list)
+pc4_grp["ibis_share"] = np.where(
+    pc4_grp["n_addresses"] > 0,
+    pc4_grp["n_addr_ibis"] / pc4_grp["n_addresses"],
+    0.0,
+)
+pc4_map: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
 for row in pc4_grp.itertuples(index=False):
-    pc4_map[row.pc6].append((row.district_code, float(row.share)))
+    pc4_map[row.pc4].append((row.district_code, float(row.share), float(row.ibis_share)))
 
 # 3. Map PC6 / PC6-range rows to wijkcode (address-weighted when a range spans >1 district)
 dist_kwh: dict[str, float] = defaultdict(float)
 dist_sji: dict[str, float] = defaultdict(float)
 dist_conn: dict[str, float] = defaultdict(float)
+dist_ibis_excl: dict[str, float] = defaultdict(float)
 
 dso_stats = {}
 for dso_name, grp in kv_all.groupby("dso", sort=False):
@@ -180,6 +193,7 @@ for dso_name, grp in kv_all.groupby("dso", sort=False):
         "conn_raw": float(grp["n_conn"].sum()),
         "kwh_raw": float(grp["kwh_gross"].sum()),
         "sji_raw": float(grp["sji_kwh"].sum()),
+        "ibis_excl_kwh": 0.0,
         "basis": str(grp["basis"].iloc[0]),
         "matched_exact": 0,
         "matched_range_single": 0,
@@ -204,6 +218,7 @@ for i in range(len(kv_all)):
     pv = pc_van_arr[i]
     pt = pc_tot_arr[i]
     dso_name = dso_arr[i]
+    is_non_enexis = dso_name != "Enexis"
     st = dso_stats[dso_name]
     k = kwh_arr[i]
     sj = sji_arr[i]
@@ -214,6 +229,9 @@ for i in range(len(kv_all)):
         dist_kwh[wk] += k
         dist_sji[wk] += sj
         dist_conn[wk] += nc
+        if is_non_enexis and pv in ibis_pc6_set:
+            dist_ibis_excl[wk] += k
+            st["ibis_excl_kwh"] += k
         st["matched_exact"] += 1
         continue
 
@@ -221,33 +239,54 @@ for i in range(len(kv_all)):
     hi = int(hi_idx[i])
     if len(pv) == 6 and len(pt) == 6 and pv <= pt and hi > lo:
         wks = sorted_wk[lo:hi]
+        wts = sorted_wt[lo:hi]
+        in_ibis_slice = sorted_in_ibis[lo:hi]
+        tot_w = float(wts.sum())
         first_wk = wks[0]
         if (wks == first_wk).all():
             dist_kwh[first_wk] += k
             dist_sji[first_wk] += sj
             dist_conn[first_wk] += nc
+            if is_non_enexis and tot_w > 0:
+                ibis_sh = float(wts[in_ibis_slice].sum()) / tot_w
+                if ibis_sh > 0:
+                    excl = k * ibis_sh
+                    dist_ibis_excl[first_wk] += excl
+                    st["ibis_excl_kwh"] += excl
             st["matched_range_single"] += 1
         else:
-            wts = sorted_wt[lo:hi]
-            tot_w = float(wts.sum())
             wk_w: dict[str, float] = {}
-            for w_code, w_val in zip(wks, wts):
-                wk_w[w_code] = wk_w.get(w_code, 0.0) + float(w_val)
+            wk_ibis_w: dict[str, float] = {}
+            for w_code, w_val, ib_flag in zip(wks, wts, in_ibis_slice):
+                fv = float(w_val)
+                wk_w[w_code] = wk_w.get(w_code, 0.0) + fv
+                if ib_flag:
+                    wk_ibis_w[w_code] = wk_ibis_w.get(w_code, 0.0) + fv
             for w_code, w_sum in wk_w.items():
                 sh = w_sum / tot_w
                 dist_kwh[w_code] += k * sh
                 dist_sji[w_code] += sj * sh
                 dist_conn[w_code] += nc * sh
+                if is_non_enexis:
+                    ib_w = wk_ibis_w.get(w_code, 0.0)
+                    if ib_w > 0:
+                        excl = k * (ib_w / tot_w)
+                        dist_ibis_excl[w_code] += excl
+                        st["ibis_excl_kwh"] += excl
             st["matched_range_split"] += 1
         continue
 
     # Fallback: PC4 address-weighted distribution
     p4 = pv[:4]
     if p4 in pc4_map:
-        for w_code, sh in pc4_map[p4]:
+        for w_code, sh, ib_sh in pc4_map[p4]:
             dist_kwh[w_code] += k * sh
             dist_sji[w_code] += sj * sh
             dist_conn[w_code] += nc * sh
+            if is_non_enexis and ib_sh > 0:
+                excl = k * sh * ib_sh
+                dist_ibis_excl[w_code] += excl
+                st["ibis_excl_kwh"] += excl
         st["matched_pc4_fallback"] += 1
     else:
         st["unmatched_rows"] += 1
@@ -280,6 +319,8 @@ elaad_base = con.execute(
 
 df = cbs.merge(elaad_base, on="district_code", how="left")
 df["dso_kv_total_kwh"] = df["district_code"].map(dist_kwh).fillna(0.0)
+df["dso_kv_ibis_excluded_kwh"] = df["district_code"].map(dist_ibis_excl).fillna(0.0)
+df["dso_kv_public_scope_kwh"] = np.maximum(0.0, df["dso_kv_total_kwh"] - df["dso_kv_ibis_excluded_kwh"])
 df["dso_kv_sji_kwh"] = df["district_code"].map(dist_sji).fillna(0.0)
 df["dso_kv_connections"] = df["district_code"].map(dist_conn).fillna(0.0)
 
@@ -303,7 +344,7 @@ df.loc[(~has_rendo) & (~has_kv), "kv_coverage"] = "NO_DATA"
 df.loc[has_kv & (~has_rendo) & missing_cbs_res, "kv_coverage"] = "MISSING_CBS_RES"
 
 df["kv_nonres_kwh_raw"] = (
-    df["dso_kv_total_kwh"] - df["cbs_residential_kwh"] - df["baseline_public_ev_kwh"]
+    df["dso_kv_public_scope_kwh"] - df["cbs_residential_kwh"] - df["baseline_public_ev_kwh"]
 )
 df["kv_nonres_clamped_zero"] = has_kv & (df["kv_nonres_kwh_raw"] < 0)
 df["kv_nonres_kwh"] = np.where(
@@ -317,6 +358,8 @@ df["kv_nonres_kwh"] = np.where(
 out_cols = [
     "district_code",
     "dso_kv_total_kwh",
+    "dso_kv_ibis_excluded_kwh",
+    "dso_kv_public_scope_kwh",
     "dso_kv_sji_kwh",
     "dso_kv_connections",
     "cbs_residential_kwh",
@@ -331,6 +374,8 @@ df[out_cols].sort_values("district_code").reset_index(drop=True).to_parquet(out_
 
 # 5. Comprehensive QA report
 tot_kv_twh = df["dso_kv_total_kwh"].sum() / 1e9
+tot_ibis_excl_twh = df["dso_kv_ibis_excluded_kwh"].sum() / 1e9
+tot_pub_scope_twh = df["dso_kv_public_scope_kwh"].sum() / 1e9
 tot_res_twh = df["cbs_residential_kwh"].fillna(0).sum() / 1e9
 tot_evp_twh = df["baseline_public_ev_kwh"].sum() / 1e9
 tot_nonres_twh = df["kv_nonres_kwh"].fillna(0).sum() / 1e9
@@ -343,12 +388,13 @@ lines.append("Feed-in convention: ALL 5 DSOs (2026) and CBS KWB 2024 report GROS
 lines.append("  Liander/Enexis/Stedin report SJA explicitly (SJI kept separate, not subtracted).")
 lines.append("  Coteq & Westland SJV empirically verified as gross delivery (0 negatives; DSO/CBS_gross median ~1.38 vs Stedin 1.35).")
 lines.append(f"  Negative raw kWh rows encountered: {neg_rows:,}")
+lines.append(f"  IBIS PC6 lookup: {len(ibis_pc6_set):,} PC6 inside IBIS 2024 estates (excluded for non-Enexis to align with n_substations_public_est).")
 lines.append("")
 lines.append("--- 1. PER-DSO INGESTION & PC6-TO-WIJK MAPPING ---")
 for dso_name, st in dso_stats.items():
     lines.append(
         f"  {dso_name:<16} basis={st['basis']:<18} | rows={st['rows']:>7,} | "
-        f"conn={st['conn_raw']:>9,.0f} | kwh={st['kwh_raw']/1e9:>6.3f} TWh | sji={st['sji_raw']/1e9:>5.3f} TWh"
+        f"conn={st['conn_raw']:>9,.0f} | kwh={st['kwh_raw']/1e9:>6.3f} TWh | ibis_excl={st['ibis_excl_kwh']/1e9:>5.3f} TWh | sji={st['sji_raw']/1e9:>5.3f} TWh"
     )
     lines.append(
         f"    mapping: exact={st['matched_exact']:,}, range_single={st['matched_range_single']:,}, "
@@ -358,11 +404,13 @@ for dso_name, st in dso_stats.items():
 
 lines.append("")
 lines.append("--- 2. NATIONAL KV ELECTRICITY BALANCE (MATCHED TO 3,393 CBS DISTRICTS) ---")
-lines.append(f"  dso_kv_total_kwh       : {tot_kv_twh:>7.3f} TWh  ({df['dso_kv_connections'].sum():>10,.0f} KV connections)")
-lines.append(f"  cbs_residential_kwh    : {tot_res_twh:>7.3f} TWh  ({tot_res_twh/tot_kv_twh*100:>5.1f}% of KV total)")
-lines.append(f"  baseline_public_ev_kwh : {tot_evp_twh:>7.3f} TWh  ({tot_evp_twh/tot_kv_twh*100:>5.1f}% of KV total; ElaadNL {def_ev_year} {def_ev_scen})")
-lines.append(f"  kv_nonres_kwh (clamped): {tot_nonres_twh:>7.3f} TWh  ({tot_nonres_twh/tot_kv_twh*100:>5.1f}% of KV total)")
-lines.append(f"  Districts clamped to 0 : {n_clamped:>5,} / {n_with_kv:,} districts with KV data ({n_clamped/max(1,n_with_kv)*100:.1f}%)")
+lines.append(f"  dso_kv_total_kwh         : {tot_kv_twh:>7.3f} TWh  ({df['dso_kv_connections'].sum():>10,.0f} KV connections)")
+lines.append(f"  dso_kv_ibis_excluded_kwh : {tot_ibis_excl_twh:>7.3f} TWh  ({tot_ibis_excl_twh/tot_kv_twh*100:>5.1f}% of KV total; non-Enexis PC6s inside IBIS)")
+lines.append(f"  dso_kv_public_scope_kwh  : {tot_pub_scope_twh:>7.3f} TWh  ({tot_pub_scope_twh/tot_kv_twh*100:>5.1f}% of KV total)")
+lines.append(f"  cbs_residential_kwh      : {tot_res_twh:>7.3f} TWh  ({tot_res_twh/tot_pub_scope_twh*100:>5.1f}% of public-scope KV)")
+lines.append(f"  baseline_public_ev_kwh   : {tot_evp_twh:>7.3f} TWh  ({tot_evp_twh/tot_pub_scope_twh*100:>5.1f}% of public-scope KV; ElaadNL {def_ev_year} {def_ev_scen})")
+lines.append(f"  kv_nonres_kwh (clamped)  : {tot_nonres_twh:>7.3f} TWh  ({tot_nonres_twh/tot_pub_scope_twh*100:>5.1f}% of public-scope KV)")
+lines.append(f"  Districts clamped to 0   : {n_clamped:>5,} / {n_with_kv:,} districts with KV data ({n_clamped/max(1,n_with_kv)*100:.1f}%)")
 lines.append("")
 lines.append("--- 3. COVERAGE FLAG BREAKDOWN ---")
 for flag, cnt in df["kv_coverage"].value_counts().items():
@@ -387,13 +435,14 @@ for arch in ["Urban (1-2)", "Suburban (3)", "Rural (4-5)", "Unknown"]:
     g = full[full["archetype"] == arch]
     if g.empty:
         continue
-    kv_g = g["dso_kv_total_kwh"].sum()
+    kv_g = g["dso_kv_public_scope_kwh"].sum()
+    ib_g = g["dso_kv_ibis_excluded_kwh"].sum()
     res_g = g["cbs_residential_kwh"].sum()
     ev_g = g["baseline_public_ev_kwh"].sum()
     nr_g = g["kv_nonres_kwh"].sum()
     cl_g = int(g["kv_nonres_clamped_zero"].sum())
     lines.append(
-        f"  {arch:<14} n={len(g):>4,} | KV={kv_g/1e9:>6.3f} TWh | Res={res_g/1e9:>6.3f} ({res_g/kv_g*100:>4.1f}%) "
+        f"  {arch:<14} n={len(g):>4,} | KV_pub={kv_g/1e9:>6.3f} TWh (ibis_excl={ib_g/1e9:>5.3f}) | Res={res_g/1e9:>6.3f} ({res_g/kv_g*100:>4.1f}%) "
         f"| PubEV={ev_g/1e9:>5.3f} ({ev_g/kv_g*100:>4.1f}%) | NonRes={nr_g/1e9:>6.3f} TWh ({nr_g/kv_g*100:>4.1f}%) | clamped0={cl_g}"
     )
 
