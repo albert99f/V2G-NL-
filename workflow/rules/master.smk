@@ -9,7 +9,7 @@ rule build_district_master:
         overrides=config["master"]["overrides_csv"],
     output:
         master_parquet=f"data/processed/district_master_{CBS_YEAR}.parquet",
-        master_xlsx=f"data/processed/district_master_{CBS_YEAR}.xlsx",
+        master_xlsx="data/processed/district_master.xlsx",
         simple_geojson=f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",
         qa_report=f"data/processed/qa_district_master_{CBS_YEAR}.txt",
     params:

@@ -252,7 +252,7 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
       <div class="sec-body">
         <label class="drop" id="d_m">
           <span class="dot"></span>
-          <div><div class="drop-title">District Master (.xlsx)</div><span class="drop-sub" id="s_m">Drop district_master_2024.xlsx</span></div>
+          <div><div class="drop-title">District Master (.xlsx)</div><span class="drop-sub" id="s_m">Drop district_master.xlsx</span></div>
           <input type="file" id="f_m" accept=".xlsx" hidden>
         </label>
         <label class="drop" id="d_n">
@@ -1796,7 +1796,7 @@ async function autoLoadDefaults(){
   log('Auto-loading default datasets from app/data/...');
   try {
     const [rm, rn, rs] = await Promise.all([
-      fetch('./data/district_master_2024.xlsx'),
+      fetch('./data/district_master.xlsx'),
       fetch('./data/nedu_2027_e1_e2.csv'),
       fetch('./data/pdok_wijken_2024_simple.geojson')
     ]);

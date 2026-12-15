@@ -27,18 +27,18 @@ rule all:
         f"data/processed/district_dso_congestion_{CBS_YEAR}.parquet",
         f"data/processed/qa_capaciteitskaart_{CBS_YEAR}.txt",
         f"data/processed/district_master_{CBS_YEAR}.parquet",
-        f"data/processed/district_master_{CBS_YEAR}.xlsx",
+        "data/processed/district_master.xlsx",
         f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",
         f"data/processed/qa_district_master_{CBS_YEAR}.txt",
 
 
 rule publish_app_data:
     input:
-        master_xlsx=f"data/processed/district_master_{CBS_YEAR}.xlsx",
+        master_xlsx="data/processed/district_master.xlsx",
         simple_geojson=f"data/processed/pdok_wijken_{CBS_YEAR}_simple.geojson",
         nedu_csv=NEDU_RAW_CSV,
     output:
-        master_xlsx=f"app/data/district_master_{CBS_YEAR}.xlsx",
+        master_xlsx="app/data/district_master.xlsx",
         simple_geojson=f"app/data/pdok_wijken_{CBS_YEAR}_simple.geojson",
         nedu_csv="app/data/nedu_2027_e1_e2.csv",
     params:
