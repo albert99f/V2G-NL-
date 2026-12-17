@@ -8,6 +8,7 @@ sub_path = snakemake.input.substations
 kv_path = snakemake.input.kv
 cap_path = snakemake.input.dso_cap
 elaad_path = snakemake.input.elaad
+outlooks_path = snakemake.input.outlooks
 pdok_path = snakemake.input.pdok
 overrides_path = snakemake.input.overrides
 
@@ -55,6 +56,10 @@ assert len(df) == len(cbs), "KV merge altered row count!"
 cap_df = pd.read_parquet(cap_path)
 df = df.merge(cap_df, on="district_code", how="left")
 assert len(df) == len(cbs), "Capaciteitskaart merge altered row count!"
+
+outlooks_df = pd.read_parquet(outlooks_path)
+df = df.merge(outlooks_df, on="district_code", how="left")
+assert len(df) == len(cbs), "Outlooks merge altered row count!"
 
 # 2. Load ElaadNL baseline + full year x scenario matrix
 con = duckdb.connect()
@@ -287,6 +292,12 @@ meta_rows = [
     ("kv_nonres_kwh", "Estimated small-business / non-residential KV electricity residual on public LV transformers: max(0, dso_kv_public_scope_kwh - cbs_residential_kwh - baseline_public_ev_kwh) (kWh/yr)", "5-DSO KV 2026 (IBIS-aligned) - CBS KWB 2024 - ElaadNL baseline"),
     ("kv_coverage", "District KV data coverage tier (FULL / PARTIAL_RENDO / MISSING_RENDO / NO_DATA / MISSING_CBS_RES)", "5-DSO KV 2026 + CBS PC6 2024"),
     ("elec_MWh_thuis", f"Baseline EV home charging electricity ({def_year}, {def_scen}, MWh/yr)", "ElaadNL Outlook"),
+    ("hh_{year} / hh_low_{year} / hh_high_{year}", "Projected households per district for 2025-2050 (central + CBS 85173NED 67% lower/upper prediction intervals x national 86030NED pph)", "CBS 85173NED + 86030NED"),
+    ("base_cons_mult_{year}", "Dwelling-type weighted base residential electricity multiplier (multi-family vs single-family)", "CBS 81528NED + II3050/KEV"),
+    ("pv_roof_cap_pct / pv_pct_{year} / pv_feed_in_kwh_{year}", "Roof-capped residential solar PV share (%) and feed-in (kWh/yr per district hh) for mid/low/high scenarios; 2025-2026 anchored to CBS 85005NED", "CBS 85005NED + II3050"),
+    ("pbl_strategy_2050 / pbl_*_share_2050 / pbl_0bcm_ewp_share_2050", "PBL Startanalyse 2026 lowest-national-cost and 0-BCM green gas 2050 heating shares (eWP electric HP, MT heatnet, LT+booster WKO, hybrid)", "PBL Startanalyse 2026 (Vesta MAIS)"),
+    ("hp_gas_conv_pct_{year} / hp_ae_share_{year} (+ _low / _high)", "Post-2024 share of gas dwellings converted to LV HPs (%) and local All-Electric vs Hybrid share across laag/midden/hoog scenarios", "PBL Startanalyse 2026 + CBS 85523NED"),
+    ("kv_nonres_kwh_{year}", "Projected small-business LV electricity residual (II3050 services trend x damped local household growth)", "5-DSO KV + CBS 82117NED + II3050"),
     ("reliability", "OK / SUSPECT / EXCLUDE data quality tier", "Stage 3 QA rules + district_overrides.csv"),
     ("reliability_reason", "Machine-readable reason(s) for SUSPECT or EXCLUDE", "Stage 3 QA rules"),
     ("investigation_flag", "True when district is SUSPECT or has a manual investigation note", "Stage 3 QA rules"),

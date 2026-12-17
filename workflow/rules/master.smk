@@ -5,6 +5,7 @@ rule build_district_master:
         kv=f"data/processed/district_kv_consumption_{CBS_YEAR}.parquet",
         dso_cap=f"data/processed/district_dso_congestion_{CBS_YEAR}.parquet",
         elaad="data/processed/elaadnl_districts.parquet",
+        outlooks=f"data/processed/district_outlooks_{CBS_YEAR}.parquet",
         pdok=f"data/processed/pdok_wijken_{CBS_YEAR}.gpkg",
         overrides=config["master"]["overrides_csv"],
     output:

@@ -280,16 +280,45 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
       <summary>2. Scenario &amp; Scope</summary>
       <div class="sec-body">
         <div class="row-ctrl">
-          <label>ElaadNL EV year</label>
+          <label>Outlook year</label>
           <select id="ev_year"><option value="">baseline</option></select>
         </div>
         <div class="row-ctrl">
-          <label>ElaadNL scenario</label>
+          <label>Master scenario</label>
           <select id="ev_scen"><option value="">baseline</option></select>
+        </div>
+        <div class="row-ctrl">
+          <label><input type="checkbox" id="scen_custom"> Customise scenarios per metric</label>
+        </div>
+        <div id="scen_custom_wrap" style="display:none;margin:2px 0 8px 0;padding:7px 8px;border:1px solid var(--border);border-radius:6px;background:#f8fafc">
+          <div class="row-ctrl">
+            <label>Home EVs</label>
+            <select id="scen_ev_home"><option value="midden">midden</option></select>
+          </div>
+          <div class="row-ctrl">
+            <label>Public EVs</label>
+            <select id="scen_ev_pub"><option value="midden">midden</option></select>
+          </div>
+          <div class="row-ctrl" id="row_scen_pv">
+            <label>Solar PV</label>
+            <select id="scen_pv"><option value="midden">midden</option></select>
+          </div>
+          <div class="row-ctrl">
+            <label>Heat Pumps</label>
+            <select id="scen_hp"><option value="midden">midden</option></select>
+          </div>
+          <div class="row-ctrl" id="row_scen_hh" style="margin-bottom:4px">
+            <label>Households</label>
+            <select id="scen_hh"><option value="midden">midden</option></select>
+          </div>
+          <span class="hint" style="margin-top:2px">Base elec. &amp; small-business KV stay on central outlook.</span>
         </div>
         <div class="row-ctrl">
           <label>DSO territory</label>
           <select id="dso_flt"><option value="ALL">All DSOs</option></select>
+        </div>
+        <div class="row-ctrl">
+          <label><input type="checkbox" id="use_outlooks" checked> Apply 2025&ndash;2050 district outlooks (HH, PV, HP, KV)</label>
         </div>
         <div class="row-ctrl">
           <label><input type="checkbox" id="exSus" checked> Exclude SUSPECT districts</label>
@@ -466,6 +495,7 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
         <div class="row-ctrl">
           <label>Heat pump technology</label>
           <select id="hp_type">
+            <option value="outlook" selected>PBL/CBS district outlook mix</option>
             <option value="mix_50">50/50 Hybrid + All-electric</option>
             <option value="all_electric">All-electric (full cold peak)</option>
             <option value="hybrid">Hybrid (gas backup &lt; 0&deg;C)</option>
@@ -656,13 +686,15 @@ async function parseXlsx(buf,prefer){
 }
 const numv=v=>{if(typeof v==='number')return v;if(v===''||v==null)return NaN;const x=parseFloat(String(v).replace(',','.'));return isNaN(x)?NaN:x};
 
-let EV_YEARS=[],EV_SCENS=[],DSO_LIST=[];
+let EV_YEARS=[],EV_SCENS=[],DSO_LIST=[],HAS_OUTLOOKS=false;
 function parseMaster(rows){
   let h=0;for(let i=0;i<10;i++)if((rows[i]||[]).includes('district_code')){h=i;break}
   const H=rows[h].map(v=>String(v??'').trim()),ix=n=>H.indexOf(n);
   const need=['district_code','households_total','avg_electricity_consumption_kwh','avg_electricity_feed_in_kwh','dwellings_with_solar_pv','elec_MWh_thuis','substation_count_new','reliability'];
   const miss=need.filter(n=>ix(n)<0);if(miss.length)throw new Error('Master lacks columns: '+miss.join(', '));
-  const evCols=[],evPubCols=[],cpCols=[],cpPubCols=[],nevCols=[];const ySet=new Set(),sSet=new Set(),dSet=new Set();
+  const evCols=[],evPubCols=[],cpCols=[],cpPubCols=[],nevCols=[];
+  const hhCols=[],hhLowCols=[],hhHighCols=[],baseMultCols=[],pvPctCols=[],pvPctLowCols=[],pvPctHighCols=[],pvFeedCols=[],pvFeedLowCols=[],pvFeedHighCols=[],hpConvCols=[],hpConvLowCols=[],hpConvHighCols=[],hpAeCols=[],hpAeLowCols=[],hpAeHighCols=[],kvYCols=[];
+  const ySet=new Set(),sSet=new Set(),dSet=new Set();
   H.forEach((name,ci)=>{
     let m=/^elec_MWh_thuis_(\d{4})_([a-z]+)$/i.exec(name);
     if(m){evCols.push({key:m[1]+'_'+m[2].toLowerCase(),ci});ySet.add(m[1]);sSet.add(m[2].toLowerCase());return}
@@ -674,22 +706,59 @@ function parseMaster(rows){
     if(m){cpPubCols.push({key:m[1]+'_'+m[2].toLowerCase(),ci});return}
     m=/^n_ev_(\d{4})_([a-z]+)$/i.exec(name);
     if(m){nevCols.push({key:m[1]+'_'+m[2].toLowerCase(),ci});return}
+    m=/^hh_(\d{4})$/i.exec(name);if(m){hhCols.push({y:m[1],ci});return}
+    m=/^hh_low_(\d{4})$/i.exec(name);if(m){hhLowCols.push({y:m[1],ci});return}
+    m=/^hh_high_(\d{4})$/i.exec(name);if(m){hhHighCols.push({y:m[1],ci});return}
+    m=/^base_cons_mult_(\d{4})$/i.exec(name);if(m){baseMultCols.push({y:m[1],ci});return}
+    m=/^pv_pct_(\d{4})$/i.exec(name);if(m){pvPctCols.push({y:m[1],ci});return}
+    m=/^pv_pct_low_(\d{4})$/i.exec(name);if(m){pvPctLowCols.push({y:m[1],ci});return}
+    m=/^pv_pct_high_(\d{4})$/i.exec(name);if(m){pvPctHighCols.push({y:m[1],ci});return}
+    m=/^pv_feed_in_kwh_(\d{4})$/i.exec(name);if(m){pvFeedCols.push({y:m[1],ci});return}
+    m=/^pv_feed_in_kwh_low_(\d{4})$/i.exec(name);if(m){pvFeedLowCols.push({y:m[1],ci});return}
+    m=/^pv_feed_in_kwh_high_(\d{4})$/i.exec(name);if(m){pvFeedHighCols.push({y:m[1],ci});return}
+    m=/^hp_gas_conv_pct_(\d{4})$/i.exec(name);if(m){hpConvCols.push({y:m[1],ci});return}
+    m=/^hp_gas_conv_pct_low_(\d{4})$/i.exec(name);if(m){hpConvLowCols.push({y:m[1],ci});return}
+    m=/^hp_gas_conv_pct_high_(\d{4})$/i.exec(name);if(m){hpConvHighCols.push({y:m[1],ci});return}
+    m=/^hp_ae_share_(\d{4})$/i.exec(name);if(m){hpAeCols.push({y:m[1],ci});return}
+    m=/^hp_ae_share_low_(\d{4})$/i.exec(name);if(m){hpAeLowCols.push({y:m[1],ci});return}
+    m=/^hp_ae_share_high_(\d{4})$/i.exec(name);if(m){hpAeHighCols.push({y:m[1],ci});return}
+    m=/^kv_nonres_kwh_(\d{4})$/i.exec(name);if(m){kvYCols.push({y:m[1],ci});return}
   });
+  HAS_OUTLOOKS=hhCols.length>0&&hpConvCols.length>0;
   EV_YEARS=[...ySet].sort();
   const sOrd={laag:1,midden:2,hoog:3};
   EV_SCENS=[...sSet].sort((a,b)=>(sOrd[a]||9)-(sOrd[b]||9));
   const iDso=ix('dso_elaadnl'),iReas=ix('reliability_reason'),iNote=ix('investigation_note'),iCp=ix('laadpunten_thuis'),iCpPub=ix('laadpunten_publiek'),iNev=ix('n_ev'),iEvPub=ix('elec_MWh_publiek'),iKvNr=ix('kv_nonres_kwh'),iKvTot=ix('dso_kv_total_kwh'),iKvCov=ix('kv_coverage'),iGasM3=ix('avg_natural_gas_m3'),iGasPct=ix('dwellings_natural_gas_pct'),iDhPct=ix('dwellings_district_heating_pct'),iElHeat=ix('dwellings_mainly_electric_heating'),iCapVg=ix('cap_voedingsgebied'),iCapAfn=ix('cap_afname_code'),iCapOpw=ix('cap_opwek_code'),iCapWqA=ix('cap_wachtrij_afname_mw'),iCapWqO=ix('cap_wachtrij_invoeding_mw');
+  const iPblSt=ix('pbl_strategy_2050'),iPblEwp=ix('pbl_ewp_share_2050'),iPblMt=ix('pbl_mt_share_2050'),iPblLt=ix('pbl_lt_share_2050'),iPblHwp=ix('pbl_hwp_share_2050'),iPvCap=ix('pv_roof_cap_pct');
   const out=[];
   for(let i=h+1;i<rows.length;i++){
     const r=rows[i];if(!r||!r[ix('district_code')])continue;
     const dso=iDso>=0?String(r[iDso]??'').trim():'';
     if(dso)dSet.add(dso);
     const evMap={},evPubMap={},cpMap={},cpPubMap={},nevMap={};
+    const hhMap={},hhLowMap={},hhHighMap={},baseMultMap={},pvPctMap={},pvPctLowMap={},pvPctHighMap={},pvFeedMap={},pvFeedLowMap={},pvFeedHighMap={},hpConvMap={},hpConvLowMap={},hpConvHighMap={},hpAeMap={},hpAeLowMap={},hpAeHighMap={},kvMap={};
     for(const c of evCols)evMap[c.key]=numv(r[c.ci]);
     for(const c of evPubCols)evPubMap[c.key]=numv(r[c.ci]);
     for(const c of cpCols)cpMap[c.key]=numv(r[c.ci]);
     for(const c of cpPubCols)cpPubMap[c.key]=numv(r[c.ci]);
     for(const c of nevCols)nevMap[c.key]=numv(r[c.ci]);
+    for(const c of hhCols)hhMap[c.y]=numv(r[c.ci]);
+    for(const c of hhLowCols)hhLowMap[c.y]=numv(r[c.ci]);
+    for(const c of hhHighCols)hhHighMap[c.y]=numv(r[c.ci]);
+    for(const c of baseMultCols)baseMultMap[c.y]=numv(r[c.ci]);
+    for(const c of pvPctCols)pvPctMap[c.y]=numv(r[c.ci]);
+    for(const c of pvPctLowCols)pvPctLowMap[c.y]=numv(r[c.ci]);
+    for(const c of pvPctHighCols)pvPctHighMap[c.y]=numv(r[c.ci]);
+    for(const c of pvFeedCols)pvFeedMap[c.y]=numv(r[c.ci]);
+    for(const c of pvFeedLowCols)pvFeedLowMap[c.y]=numv(r[c.ci]);
+    for(const c of pvFeedHighCols)pvFeedHighMap[c.y]=numv(r[c.ci]);
+    for(const c of hpConvCols)hpConvMap[c.y]=numv(r[c.ci]);
+    for(const c of hpConvLowCols)hpConvLowMap[c.y]=numv(r[c.ci]);
+    for(const c of hpConvHighCols)hpConvHighMap[c.y]=numv(r[c.ci]);
+    for(const c of hpAeCols)hpAeMap[c.y]=numv(r[c.ci]);
+    for(const c of hpAeLowCols)hpAeLowMap[c.y]=numv(r[c.ci]);
+    for(const c of hpAeHighCols)hpAeHighMap[c.y]=numv(r[c.ci]);
+    for(const c of kvYCols)kvMap[c.y]=numv(r[c.ci]);
     out.push({
       code:String(r[ix('district_code')]).trim(),
       name:ix('district_name')>=0?String(r[ix('district_name')]??''):'',
@@ -717,7 +786,14 @@ function parseMaster(rows){
       capOpw:iCapOpw>=0?numv(r[iCapOpw]):NaN,
       capWqA:iCapWqA>=0?numv(r[iCapWqA]):NaN,
       capWqO:iCapWqO>=0?numv(r[iCapWqO]):NaN,
+      pblStrat:iPblSt>=0?String(r[iPblSt]??'').trim():'',
+      pblEwp2050:iPblEwp>=0?numv(r[iPblEwp]):NaN,
+      pblMt2050:iPblMt>=0?numv(r[iPblMt]):NaN,
+      pblLt2050:iPblLt>=0?numv(r[iPblLt]):NaN,
+      pblHwp2050:iPblHwp>=0?numv(r[iPblHwp]):NaN,
+      pvRoofCap:iPvCap>=0?numv(r[iPvCap]):NaN,
       evMap,evPubMap,cpMap,cpPubMap,nevMap,
+      hhMap,hhLowMap,hhHighMap,baseMultMap,pvPctMap,pvPctLowMap,pvPctHighMap,pvFeedMap,pvFeedLowMap,pvFeedHighMap,hpConvMap,hpConvLowMap,hpConvHighMap,hpAeMap,hpAeLowMap,hpAeHighMap,kvMap,
       S:numv(r[ix('substation_count_new')]),
       rel:String(r[ix('reliability')]??'').trim(),
       reason:iReas>=0?String(r[iReas]??'').trim():'',
@@ -821,7 +897,9 @@ const HP_PRESET={
   '2026':{laag:2,midden:3,hoog:5},
   '2030':{laag:15,midden:22,hoog:30},
   '2035':{laag:30,midden:45,hoog:60},
-  '2040':{laag:50,midden:70,hoog:85}
+  '2040':{laag:50,midden:70,hoog:85},
+  '2045':{laag:60,midden:80,hoog:90},
+  '2050':{laag:70,midden:90,hoog:96}
 };
 const HP_DIURNAL=[0.72,0.70,0.70,0.72,0.76,0.92,1.18,1.28,1.22,1.08,0.98,0.94,0.94,0.94,0.98,1.08,1.22,1.34,1.36,1.32,1.22,1.06,0.90,0.78];
 const HP_CACHE=new Map();
@@ -870,7 +948,24 @@ function overN(A,B,z,hps,cv,cap){
   for(const q of QN){const n=Math.exp(m+s*q),L=n*A+z*B*Math.sqrt(n);if(L>cap){o++;ex+=L-cap}}
   return {p:o/MQ,exc:o?ex/o:0};
 }
-function validDistrict(r){return r.S>0&&r.hh>0&&!isNaN(r.C)}
+function effHH(r,P){
+  if(P&&P.useOutlooks&&P.evYear){
+    const sc=P.scHh||P.evScen;
+    const mp=(sc==='laag'&&r.hhLowMap)?r.hhLowMap:((sc==='hoog'&&r.hhHighMap)?r.hhHighMap:r.hhMap);
+    if(mp&&!isNaN(mp[P.evYear])&&mp[P.evYear]>0)return mp[P.evYear];
+    if(r.hhMap&&!isNaN(r.hhMap[P.evYear])&&r.hhMap[P.evYear]>0)return r.hhMap[P.evYear];
+  }
+  return r.hh;
+}
+function outlookVal(P,midMap,lowMap,highMap,scenOverride){
+  if(!P||!P.useOutlooks||!P.evYear)return NaN;
+  const sc=scenOverride||P.evScen;
+  const mp=(sc==='laag'&&lowMap)?lowMap:((sc==='hoog'&&highMap)?highMap:midMap);
+  if(mp&&!isNaN(mp[P.evYear]))return mp[P.evYear];
+  if(midMap&&!isNaN(midMap[P.evYear]))return midMap[P.evYear];
+  return NaN;
+}
+function validDistrict(r,P){const n=P?effHH(r,P):r.hh;return r.S>0&&r.hh>0&&n>0&&!isNaN(r.C)}
 function normShares(a){
   let s=0;for(const k of CLASSES)s+=(a[k]||0);
   if(!(s>0))return {160:0.1,250:0.25,400:0.35,630:0.3};
@@ -968,18 +1063,25 @@ function dispatchWindow(loadArr,capArr,len,maxE,outDis){
 }
 
 function modelDistrict(r,P,B,sh){
-  const S=r.S,N=r.hh;if(!validDistrict(r))return null;
-  const hps=N/S;let p=r.pv;let pvEst=false;
-  const Fm=(isNaN(r.F)?0:r.F)*P.pvMult;
-  if(isNaN(p)){p=Math.min(1,(isNaN(r.F)?0:r.F)/P.fpvFallback);pvEst=true}
+  const S=r.S,N0=r.hh,N=effHH(r,P);if(!validDistrict(r,P))return null;
+  const hps=N/S;
+  const useOut=!!(P.useOutlooks&&P.evYear);
+  const pvPctOut=outlookVal(P,r.pvPctMap,r.pvPctLowMap,r.pvPctHighMap,P.scPv);
+  let p=!isNaN(pvPctOut)?(pvPctOut/100):r.pv;let pvEst=false;
+  const pvFeedOut=outlookVal(P,r.pvFeedMap,r.pvFeedLowMap,r.pvFeedHighMap,P.scPv);
+  const fRaw=!isNaN(pvFeedOut)?pvFeedOut:r.F;
+  const Fm=(isNaN(fRaw)?0:fRaw)*P.pvMult;
+  if(isNaN(p)){p=Math.min(1,(isNaN(fRaw)?0:fRaw)/P.fpvFallback);pvEst=true}
   const evBaseMWh=activeVal(r.evMap,0,'2025_midden');
-  const evBaseH=(!isNaN(evBaseMWh)&&evBaseMWh>0)?Math.min(r.C*0.5,evBaseMWh*1000/N):0;
-  const ratio=P.pvRatio,C=Math.max(0,r.C-evBaseH)*P.cons,Cnp=C/((1-p)+p*ratio),Cpv=Cnp*ratio;
+  const evBaseH=(!isNaN(evBaseMWh)&&evBaseMWh>0&&N0>0)?Math.min(r.C*0.5,evBaseMWh*1000/N0):0;
+  const baseMult=(useOut&&r.baseMultMap&&!isNaN(r.baseMultMap[P.evYear]))?r.baseMultMap[P.evYear]:1.0;
+  const ratio=P.pvRatio,C=Math.max(0,r.C-evBaseH)*baseMult*P.cons,Cnp=C/((1-p)+p*ratio),Cpv=Cnp*ratio;
   const Fpv=p>0?Fm/p:0;
+  const evPubKey=P.evPubKey||P.evKey;
   const evMWh=activeVal(r.evMap,r.evE,P.evKey);
-  const evPubMWhRaw=activeVal(r.evPubMap,r.evPubE,P.evKey);
+  const evPubMWhRaw=activeVal(r.evPubMap,r.evPubE,evPubKey);
   const cpRaw=activeVal(r.cpMap,r.cpHome,P.evKey);
-  const cpPubRaw=activeVal(r.cpPubMap,r.cpPub,P.evKey);
+  const cpPubRaw=activeVal(r.cpPubMap,r.cpPub,evPubKey);
   const nEvRaw=activeVal(r.nevMap,r.nEv,P.evKey);
   const cpHome=!isNaN(cpRaw)?cpRaw:(!isNaN(evMWh)?evMWh/2.5:0);
   const cpPubEff=(!isNaN(cpPubRaw)&&cpPubRaw>0)?cpPubRaw*(P.incPubEv?P.evPubMult:1):0;
@@ -990,14 +1092,19 @@ function modelDistrict(r,P,B,sh){
   const evh=(isNaN(evMWh)?0:evMWh*1000/N)*P.evMult;
   const evPubMWh=(P.incPubEv&&!isNaN(evPubMWhRaw))?evPubMWhRaw*P.evPubMult:0;
   const evPubH=evPubMWh*1000/N;
-  const kvNrKwh=(P.incKvBus&&!isNaN(r.kvNr)&&r.kvNr>0)?r.kvNr*P.kvBusMult:0;
+  const kvBase=(useOut&&r.kvMap&&!isNaN(r.kvMap[P.evYear]))?r.kvMap[P.evYear]:r.kvNr;
+  const kvNrKwh=(P.incKvBus&&!isNaN(kvBase)&&kvBase>0)?kvBase*P.kvBusMult:0;
   const kvH=kvNrKwh/N;
   const gasShare=!isNaN(r.gasPct)?Math.max(0,Math.min(1,r.gasPct/100)):Math.max(0,1-(isNaN(r.elHeat)?0.1:r.elHeat/100)-(isNaN(r.dhPct)?0:r.dhPct/100));
   const gasScale=(!isNaN(r.gasM3)&&r.gasM3>0)?Math.min(2.5,Math.max(0.3,r.gasM3/1050)):1.0;
-  const fHp=gasShare*P.hpPct;
+  const hpConvOut=P.hpSync?outlookVal(P,r.hpConvMap,r.hpConvLowMap,r.hpConvHighMap,P.scHp):NaN;
+  const hpPctDist=!isNaN(hpConvOut)?(hpConvOut/100):P.hpPct;
+  const hpAeOut=(P.hpType==='outlook')?outlookVal(P,r.hpAeMap,r.hpAeLowMap,r.hpAeHighMap,P.scHp):NaN;
+  const aeShare=P.hpType==='all_electric'?1.0:(P.hpType==='hybrid'?0.0:(!isNaN(hpAeOut)?hpAeOut:0.5));
+  const fHp=gasShare*hpPctDist;
   const ehp=fHp*gasScale;
   const a=(1-p)*Cnp*4,b=p*Cpv*4,d=p*Fpv*4,e=evh*4,ep=evPubH*4,eb=kvH*4;
-  const {c0,c1,i1,ev,evPub,e2,hp,N:T}=B;
+  const {c0,c1,i1,ev,evPub,e2,hp,hpAe,hpHyb,N:T}=B;
   const z=P.z,sq=Math.sqrt(hps),kc2=P.kc*P.kc,kp2=P.kpv*P.kpv,Pev=P.pev,Ppub=11;
   const Pbi=P.pbi, PbiPub=11, aEve=P.aEve, aDay=P.aDay, eta=P.eta, rb=reboundSpec(P.rebMode);
   const maxDisDay=(fV2H+fV2G+fV2GPub)*aEve*P.eRes;
@@ -1017,7 +1124,8 @@ function modelDistrict(r,P,B,sh){
     let hasNegMid=false,hasPosEve=false;
     for(let s=0;s<96;s++){
       const t=baseIdx+s;
-      const mc=a*c0[t]+b*c1[t], mhp=ehp*hp[t], me=e*ev[t], mep=ep*evPub[t], mb=eb*e2[t], mp=d*i1[t], muHome=mc+mhp+me-mp, mu0=muHome+mep+mb;
+      const hpVal=(hpAe&&hpHyb)?(aeShare*hpAe[t]+(1-aeShare)*hpHyb[t]):hp[t];
+      const mc=a*c0[t]+b*c1[t], mhp=ehp*hpVal, me=e*ev[t], mep=ep*evPub[t], mb=eb*e2[t], mp=d*i1[t], muHome=mc+mhp+me-mp, mu0=muHome+mep+mb;
       let sd=0;
       if(z>0){const v=kc2*mc*mc+kc2*mb*mb+0.1225*mhp*mhp+Math.max(0,Pev*me-me*me)+Math.max(0,Ppub*mep-mep*mep)+kp2*mp*mp;sd=Math.sqrt(v)}
       const bli=hps*mu0+z*sq*sd, ble=-hps*mu0+z*sq*sd;
@@ -1073,8 +1181,8 @@ function modelDistrict(r,P,B,sh){
   }
 
   const res={
-    hps,p,pvEst,Cnp,Cpv,Fpv,evh,evPubH,evPubMWh,kvNrMWh:kvNrKwh/1000,cpHome:cpHome*P.evMult,cpPub:cpPubEff,nEv:isNaN(nEvRaw)?NaN:nEvRaw*P.evMult,
-    fHp,ehp,gasShare,fV2H,fV2G,fV2GPub,flexOn,tImp:tI,tExp:tE,
+    N,hps,p,pvEst,Cnp,Cpv,Fpv,evh,evPubH,evPubMWh,kvNrMWh:kvNrKwh/1000,cpHome:cpHome*P.evMult,cpPub:cpPubEff,nEv:isNaN(nEvRaw)?NaN:nEvRaw*P.evMult,
+    fHp,ehp,aeShare,gasShare,fV2H,fV2G,fV2GPub,flexOn,tImp:tI,tExp:tE,
     impKW:Math.max(0,mxI),expKW:Math.max(0,mxE),
     bImpKW:Math.max(0,bMxI),bExpKW:Math.max(0,bMxE),
     AI,BI,AE,BE,a,b,d,e,ep,eb,S,sh
@@ -1126,7 +1234,8 @@ function modelDistrict(r,P,B,sh){
 }
 
 function simulateDay(m,P,B,day){
-  const {c0,c1,i1,ev,evPub,e2,hp}=B;
+  const {c0,c1,i1,ev,evPub,e2,hp,hpAe,hpHyb}=B;
+  const hpVal=t=>(hpAe&&hpHyb)?(m.aeShare*hpAe[t]+(1-m.aeShare)*hpHyb[t]):hp[t];
   const sq=Math.sqrt(m.hps),kc2=P.kc*P.kc,kp2=P.kpv*P.kpv,Pev=P.pev,Ppub=11;
   const Pbi=P.pbi,PbiPub=11,aEve=P.aEve,aDay=P.aDay,eta=P.eta,rb=reboundSpec(P.rebMode);
   const maxDisDay=(m.fV2H+m.fV2G+m.fV2GPub)*aEve*P.eRes;
@@ -1140,7 +1249,7 @@ function simulateDay(m,P,B,day){
     let hasPos=false;
     for(let k=0;k<20;k++){
       const t=b0+68+k;
-      const muHome=m.a*c0[t]+m.b*c1[t]+m.ehp*hp[t]+m.e*ev[t]-m.d*i1[t], mu0=muHome+m.ep*evPub[t]+m.eb*e2[t];
+      const muHome=m.a*c0[t]+m.b*c1[t]+m.ehp*hpVal(t)+m.e*ev[t]-m.d*i1[t], mu0=muHome+m.ep*evPub[t]+m.eb*e2[t];
       if(mu0>0){
         hasPos=true;
         const homeImp=muHome>0?muHome:0;
@@ -1160,7 +1269,7 @@ function simulateDay(m,P,B,day){
   let hasNegMid=false,hasPosEve=false;
   for(let s=0;s<96;s++){
     const t=baseIdx+s;
-    const mc=m.a*c0[t]+m.b*c1[t], mhp=m.ehp*hp[t], me=m.e*ev[t], mep=m.ep*evPub[t], mb=m.eb*e2[t], mp=m.d*i1[t], muHome=mc+mhp+me-mp, mu0=muHome+mep+mb;
+    const mc=m.a*c0[t]+m.b*c1[t], mhp=m.ehp*hpVal(t), me=m.e*ev[t], mep=m.ep*evPub[t], mb=m.eb*e2[t], mp=m.d*i1[t], muHome=mc+mhp+me-mp, mu0=muHome+mep+mb;
     const sd=P.z>0?Math.sqrt(kc2*mc*mc+kc2*mb*mb+0.1225*mhp*mhp+Math.max(0,Pev*me-me*me)+Math.max(0,Ppub*mep-mep*mep)+kp2*mp*mp):0;
     dMu0[s]=mu0;dMuH[s]=muHome;dSd[s]=sd;
     dMu[s]=(m.flexOn&&s>=rb.s0&&s<rb.s1)?(mu0+rebKW):mu0;
@@ -1259,17 +1368,26 @@ let MASTER=null,NEDU=null,POLYS=null,GRID=null,ROWS=[],ROW_MAP=new Map(),SEL=nul
 const log=t=>{$('msg').textContent=t};
 function setDrop(id,sid,ok,msg){$(id).classList.toggle('ok',ok);$(sid).textContent=msg}
 
+const SCEN_SUB_IDS=['scen_ev_home','scen_ev_pub','scen_pv','scen_hp','scen_hh'];
+function syncCustomScensToMaster(){
+  const sc=$('ev_scen').value;
+  for(const id of SCEN_SUB_IDS)if($(id))$(id).value=sc;
+}
 function syncHpToScenario(){
   if(!$('hp_sync').checked)return;
-  const y=$('ev_year').value,sc=$('ev_scen').value;
+  const y=$('ev_year').value;
+  const sc=($('scen_custom')&&$('scen_custom').checked&&$('scen_hp')&&$('scen_hp').value)?$('scen_hp').value:$('ev_scen').value;
   if(HP_PRESET[y]&&HP_PRESET[y][sc]!==undefined)$('hp_pct').value=HP_PRESET[y][sc];
 }
 function populateMasterDropdowns(){
   if(EV_YEARS.length && EV_SCENS.length){
     $('ev_year').innerHTML=EV_YEARS.map(y=>`<option value="${y}">${y}</option>`).join('');
-    $('ev_scen').innerHTML=EV_SCENS.map(s=>`<option value="${s}">${s}</option>`).join('');
+    const scenOpts=EV_SCENS.map(s=>`<option value="${s}">${s}</option>`).join('');
+    $('ev_scen').innerHTML=scenOpts;
+    for(const id of SCEN_SUB_IDS)if($(id))$(id).innerHTML=scenOpts;
     $('ev_year').value=EV_YEARS.includes('2026')?'2026':EV_YEARS[0];
     $('ev_scen').value=EV_SCENS.includes('midden')?'midden':EV_SCENS[0];
+    syncCustomScensToMaster();
     syncHpToScenario();
   }
   $('dso_flt').innerHTML=['<option value="ALL">All DSOs</option>'].concat(DSO_LIST.map(d=>`<option value="${d}">${d}</option>`)).join('');
@@ -1364,6 +1482,11 @@ $('nedu_cat').onchange=applyNeduCat;
 function params(){
   const sh=normShares({160:+$('sh160').value,250:+$('sh250').value,400:+$('sh400').value,630:+$('sh630').value});
   const y=$('ev_year').value,sc=$('ev_scen').value;
+  const cust=!!($('scen_custom')&&$('scen_custom').checked);
+  const pickSc=id=>(cust&&$(id)&&$(id).value)?$(id).value:sc;
+  const scEvHome=pickSc('scen_ev_home'),scEvPub=pickSc('scen_ev_pub'),scPv=pickSc('scen_pv'),scHp=pickSc('scen_hp'),scHh=pickSc('scen_hh');
+  const scenMixed=cust&&new Set([scEvHome,scEvPub,scPv,scHp,scHh]).size>1;
+  const evLbl=(y&&sc)?(scenMixed?`${y} custom (EV ${scEvHome}/${scEvPub}, PV ${scPv}, HP ${scHp}, HH ${scHh})`:`${y} ${scEvHome}`):'baseline';
   let v2h=+$('v2h').value/100, v2g=+$('v2g').value/100;
   let v2hEff=v2h, v2gEff=v2g, capped=false;
   if(v2h+v2g>1){const s=v2h+v2g;v2hEff=v2h/s;v2gEff=v2g/s;capped=true}
@@ -1377,7 +1500,9 @@ function params(){
     hpSync:$('hp_sync').checked,hpPct:+$('hp_pct').value/100,hpType:$('hp_type').value,coldSnap:$('cold_snap').value,
     pvRatio:+$('pvr').value/100,
     evShape:$('evs').value,fpvFallback:+$('fpv').value||2700,
-    evKey:(y&&sc)?(y+'_'+sc):'',evLabel:(y&&sc)?(y+' '+sc):'baseline',
+    evKey:(y&&scEvHome)?(y+'_'+scEvHome):'',evPubKey:(y&&scEvPub)?(y+'_'+scEvPub):'',evYear:y||'',evScen:sc||'',
+    scenCustom:cust,scenMixed,scEvHome,scEvPub,scPv,scHp,scHh,evLabel:evLbl,
+    useOutlooks:!!($('use_outlooks')&&$('use_outlooks').checked),
     dsoFlt:$('dso_flt').value,
     v2h,v2g,v2hEff,v2gEff,v2gPub:+$('v2g_pub').value/100,capped,rebMode:$('reb_mode').value||'smooth',
     aEve:+$('aeve').value/100,aDay:+$('aday').value/100,
@@ -1415,9 +1540,14 @@ function showVals(){
   $('kvbus').disabled=!P.incKvBus;$('kv_prof').disabled=!P.incKvBus;
   $('kv_bus_ctrl').style.opacity=P.incKvBus?'1':'0.45';
   $('kv_prof_ctrl').style.opacity=P.incKvBus?'1':'0.45';
-  $('v_hp').textContent=Math.round(P.hpPct*100)+'%';
+  if($('scen_custom_wrap'))$('scen_custom_wrap').style.display=P.scenCustom?'':'none';
+  if($('scen_pv')){$('scen_pv').disabled=!P.useOutlooks;$('row_scen_pv').style.opacity=P.useOutlooks?'1':'0.45'}
+  if($('scen_hh')){$('scen_hh').disabled=!P.useOutlooks;$('row_scen_hh').style.opacity=P.useOutlooks?'1':'0.45'}
+  const usePblHp=HAS_OUTLOOKS&&P.useOutlooks&&P.hpSync&&P.evYear;
+  $('v_hp').textContent=usePblHp?`PBL outlook (${P.scHp||P.evScen||'midden'})`:(Math.round(P.hpPct*100)+'%');
   const hpColdKw=P.coldSnap==='extreme'?'~3.4 kW':(P.coldSnap==='mod'?'~2.4 kW':'~1.4 kW');
-  $('hp_note').textContent=`Anchored to CBS district gas share & m3/yr (ref 1,050 m3). Cold peak: All-el ${hpColdKw}, Hybrid max 1.7 kW.`;
+  const hpMixTxt=P.hpType==='outlook'?(usePblHp?'PBL/CBS district AE/Hybrid mix':'50/50 Mix'):P.hpType;
+  $('hp_note').textContent=`${usePblHp?'District PBL Startanalyse 2026 HP share & mix active ('+hpMixTxt+'). ':'Anchored to CBS district gas share & m3/yr (ref 1,050 m3). '}Cold peak: All-el ${hpColdKw}, Hybrid max 1.7 kW.`;
   $('v_pvr').textContent=P.pvRatio.toFixed(2);
   $('v_v2h').textContent=Math.round(P.v2hEff*100)+'%';
   $('v_v2g').textContent=Math.round(P.v2gEff*100)+'%';
@@ -1430,7 +1560,7 @@ function showVals(){
   $('flex_note').textContent=P.capped
     ? `V2H + V2G exceeded 100% \u2014 normalised to ${Math.round(P.v2hEff*100)}% V2H / ${Math.round(P.v2gEff*100)}% V2G of home EVs.${pubV2gTxt}`
     : `V2H offsets own home load only; V2G shares across the transformer.${pubV2gTxt} Recharges ${rbLbl} (\u03b7=${Math.round(P.eta*100)}%).`;
-  $('active_pill').textContent=`${P.evLabel}${P.hpPct>0?' +HP '+Math.round(P.hpPct*100)+'%':''}${P.incPubEv?' +PubEV':''}${P.incKvBus?' +KV('+P.kvProf+')':''}${P.voltOn?' +253V':''} \u00b7 ${P.dsoFlt==='ALL'?'All DSOs':P.dsoFlt} \u00b7 V2H ${Math.round(P.v2hEff*100)}% / V2G ${Math.round(P.v2gEff*100)}%${P.v2gPub>0?' (+PubV2G '+Math.round(P.v2gPub*100)+'%)':''}`;
+  $('active_pill').textContent=`${P.evLabel}${P.useOutlooks&&HAS_OUTLOOKS?' +Outlooks':''}${usePblHp?' +HP(PBL)':(P.hpPct>0?' +HP '+Math.round(P.hpPct*100)+'%':'')}${P.incPubEv?' +PubEV':''}${P.incKvBus?' +KV('+P.kvProf+')':''}${P.voltOn?' +253V':''} \u00b7 ${P.dsoFlt==='ALL'?'All DSOs':P.dsoFlt} \u00b7 V2H ${Math.round(P.v2hEff*100)}% / V2G ${Math.round(P.v2gEff*100)}%${P.v2gPub>0?' (+PubV2G '+Math.round(P.v2gPub*100)+'%)':''}`;
 }
 
 let timer=null,runId=0;
@@ -1438,7 +1568,8 @@ function go(){clearTimeout(timer);timer=setTimeout(run,180)}
 async function run(){
   showVals();if(!MASTER||!NEDU)return;
   const id=++runId,P=params();
-  const B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),hp:hpSeries(NEDU.N,P.coldSnap,P.hpType),N:NEDU.N};
+  const hpSeriesType=P.hpType==='outlook'?'mix_50':P.hpType;
+  const B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),hp:hpSeries(NEDU.N,P.coldSnap,hpSeriesType),hpAe:hpSeries(NEDU.N,P.coldSnap,'all_electric'),hpHyb:hpSeries(NEDU.N,P.coldSnap,'hybrid'),N:NEDU.N};
   const maxhps=+$('maxhps').value||Infinity,exS=$('exSus').checked;
   const dropped={excl:0,sus:0,dso:0,nodata:0,hps:0};ROWS=[];ROW_MAP=new Map();
   let i=0;const t0=performance.now();
@@ -1447,8 +1578,8 @@ async function run(){
     if(P.dsoFlt!=='ALL'&&r.dso!==P.dsoFlt){dropped.dso++;continue}
     if(r.rel==='EXCLUDE'){dropped.excl++;continue}
     if(exS&&r.rel==='SUSPECT'){dropped.sus++;continue}
-    if(!validDistrict(r)){dropped.nodata++;continue}
-    const hps=r.hh/r.S;if(hps>maxhps){dropped.hps++;continue}
+    if(!validDistrict(r,P)){dropped.nodata++;continue}
+    const hps=effHH(r,P)/r.S;if(hps>maxhps){dropped.hps++;continue}
     elig.push({id:r.code,r,S:r.S,hps});
   }
   const alloc=allocate(elig,P);
@@ -1469,16 +1600,16 @@ function summarise(P){
   let S=0,hh=0,oI=0,oE=0,oA=0,o100=0,exI=0,exE=0,boA=0,bexI=0,bexE=0,oV253=0,oV207=0,oVAny=0,boVAny=0;
   const arch={},dsoMap={},cls=Object.fromEntries(CLASSES.map(k=>[k,{n:0,nA:0,n100:0,hh:0}]));
   for(const {r,m} of ROWS){
-    S+=m.S;hh+=r.hh;oI+=m.oI;oE+=m.oE;oA+=m.oA;o100+=m.oA100;exI+=m.exI;exE+=m.exE;
+    S+=m.S;hh+=m.N;oI+=m.oI;oE+=m.oE;oA+=m.oA;o100+=m.oA100;exI+=m.exI;exE+=m.exE;
     boA+=m.boA;bexI+=m.bexI;bexE+=m.bexE;
     oV253+=m.oV253;oV207+=m.oV207;oVAny+=m.oVAny;boVAny+=m.bVAny;
     const a=archetype(r.urb);
     const oa=arch[a]||(arch[a]={d:0,S:0,hh:0,oI:0,oE:0,oA:0,boA:0,o100:0,exI:0,exE:0,oV253:0,oV207:0,oVAny:0});
-    oa.d++;oa.S+=m.S;oa.hh+=r.hh;oa.oI+=m.oI;oa.oE+=m.oE;oa.oA+=m.oA;oa.boA+=m.boA;oa.o100+=m.oA100;oa.exI+=m.exI;oa.exE+=m.exE;
+    oa.d++;oa.S+=m.S;oa.hh+=m.N;oa.oI+=m.oI;oa.oE+=m.oE;oa.oA+=m.oA;oa.boA+=m.boA;oa.o100+=m.oA100;oa.exI+=m.exI;oa.exE+=m.exE;
     oa.oV253+=m.oV253;oa.oV207+=m.oV207;oa.oVAny+=m.oVAny;
     const dk=r.dso||'Unknown';
     const od=dsoMap[dk]||(dsoMap[dk]={d:0,S:0,hh:0,oI:0,oE:0,oA:0,boA:0,o100:0,exI:0,exE:0,oV253:0,oV207:0,oVAny:0});
-    od.d++;od.S+=m.S;od.hh+=r.hh;od.oI+=m.oI;od.oE+=m.oE;od.oA+=m.oA;od.boA+=m.boA;od.o100+=m.oA100;od.exI+=m.exI;od.exE+=m.exE;
+    od.d++;od.S+=m.S;od.hh+=m.N;od.oI+=m.oI;od.oE+=m.oE;od.oA+=m.oA;od.boA+=m.boA;od.o100+=m.oA100;od.exI+=m.exI;od.exE+=m.exE;
     od.oV253+=m.oV253;od.oV207+=m.oV207;od.oVAny+=m.oVAny;
     for(const k of CLASSES){const c=m.cls[k];cls[k].n+=c.n;cls[k].nA+=c.nA;cls[k].n100+=c.n100;cls[k].hh+=m.hps*c.n}
   }
@@ -1524,7 +1655,7 @@ function rowVal(x,k){
   const {r,m}=x;
   switch(k){
     case 'code':return r.code;case 'name':return r.name;case 'mun':return r.mun;case 'dso':return r.dso;case 'rel':return r.rel;
-    case 'hh':return r.hh;case 'S':return m.S;case 'hps':return m.hps;case 'cp':return m.cpHome;case 'pv':return m.p*100;
+    case 'hh':return m.N;case 'S':return m.S;case 'hps':return m.hps;case 'cp':return m.cpHome;case 'pv':return m.p*100;
     case 'imp':return m.impKW;case 'exp':return m.expKW;case 'uI':return m.uImp;case 'uE':return m.uExp;
     case 'vmax':return m.vExpMax;case 'v253':return m.oVAny;
     case 'oA':return m.oA;case 'relv':return m.relieved;case 'o100':return m.oA100;case 'dir':return m.dir;
@@ -1588,11 +1719,15 @@ function select(code,scroll){
   $('selnote').innerHTML=(r.reason&&r.reason!=='ok')||r.note?`<div class="note-banner"><b>QA / Investigation:</b> ${r.reason}${r.note?' \u2014 '+r.note:''}</div>`:'';
   const impDelta=m.flexOn?` (base ${fmt(m.bImpKW)} kW)`:'';
   const expDelta=m.flexOn?` (base ${fmt(m.bExpKW)} kW)`:'';
-  const P=params(),B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),hp:hpSeries(NEDU.N,P.coldSnap,P.hpType),N:NEDU.N};
+  const P=params(),hpSeriesType=P.hpType==='outlook'?'mix_50':P.hpType,B={c0:NEDU.c0,c1:NEDU.c1,i1:NEDU.i1,ev:evSeries(NEDU.N,P.evShape),evPub:evSeries(NEDU.N,'public_ac'),e2:getE2Series(NEDU.N,P.kvProf),hp:hpSeries(NEDU.N,P.coldSnap,hpSeriesType),hpAe:hpSeries(NEDU.N,P.coldSnap,'all_electric'),hpHyb:hpSeries(NEDU.N,P.coldSnap,'hybrid'),N:NEDU.N};
   const capTxt=(!isNaN(r.capAfn)||!isNaN(r.capOpw))?`${r.capVg||'Feeder'}: Imp ${isNaN(r.capAfn)?'-':r.capAfn}${!isNaN(r.capWqA)?' ('+fmt(r.capWqA,1)+' MW)':''} \u00b7 Exp ${isNaN(r.capOpw)?'-':r.capOpw}${!isNaN(r.capWqO)?' ('+fmt(r.capWqO,1)+' MW)':''}`:'Not matched';
+  const hhSc=P.scHh||P.evScen;
+  const hhTag=(P.useOutlooks&&P.evYear)?`${P.evYear}${hhSc?' '+hhSc:''}, `:'';
+  const hhTxt=m.N!==r.hh?`${fmt(m.N)} (${hhTag}2024: ${fmt(r.hh)})`:`${fmt(r.hh)}`;
+  const pblTag=r.pblStrat?` \u00b7 PBL: ${r.pblStrat}`:'';
   $('selstats').innerHTML=[
-    {k:'Households / Stations',v:`${fmt(r.hh)} / ${fmt(m.S)} (${fmt(m.hps,1)} hh/st)${m.dualActive?' \u00b7 2\u00d7630':''}`},
-    {k:'Solar PV, EV &amp; Heating',v:`PV ${fmt(m.p*100,1)}%${m.pvEst?' (est)':''} \u00b7 ${fmt(m.cpHome)} home / ${fmt(m.cpPub)} pub CP \u00b7 HP ${fmt(m.fHp*100,1)}%`},
+    {k:'Households / Stations',v:`${hhTxt} / ${fmt(m.S)} (${fmt(m.hps,1)} hh/st)${m.dualActive?' \u00b7 2\u00d7630':''}`},
+    {k:'Solar PV, EV &amp; Heating',v:`PV ${fmt(m.p*100,1)}%${m.pvEst?' (est)':''}${!isNaN(r.pvRoofCap)?' (cap '+fmt(r.pvRoofCap,0)+'%)':''} \u00b7 ${fmt(m.cpHome)} home / ${fmt(m.cpPub)} pub CP \u00b7 HP ${fmt(m.fHp*100,1)}% (${fmt(m.aeShare*100,0)}% AE)${pblTag}`},
     {k:'Peak Import (avg st + z\u00b7\u03c3)',v:`${fmt(m.impKW)} kW (${fmt(m.uImp)}%)${impDelta}`},
     {k:'Peak Feed-in (avg st + z\u00b7\u03c3)',v:`${fmt(m.expKW)} kW (${fmt(m.uExp)}%)${expDelta}`},
     {k:'Overloaded Stations',v:`${fmt(m.oA,1)} / ${fmt(m.S)} (${m.flexOn?'relieved '+fmt(m.relieved,1):'base'})`},
@@ -1775,12 +1910,14 @@ $('csv').onclick=()=>{
   const lines=[COLS.map(c=>c[1]).join(';'),...ROWS.map(x=>COLS.map(c=>{const v=rowVal(x,c[0]);return q(typeof v==='number'?String(+v.toFixed(3)).replace('.',','):v)}).join(';'))];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='lv_grid_flex_results_v4.csv';a.click();
 };
-for(const id of ['dso_flt','v2h','v2g','v2g_pub','reb_mode','aeve','aday','pbi','eres','eta','fleet_mode','sh160','sh250','sh400','sh630','assign','cos','limit','dual630','volt_on','vtap','flen','cv','z','kc','kpv','pev','cons','pv','ev','pub_ev','pubev','kv_bus','kvbus','kv_prof','hp_type','cold_snap','pvr','evs','fpv','exSus','maxhps']){
+for(const id of ['use_outlooks','scen_ev_home','scen_ev_pub','scen_pv','scen_hh','dso_flt','v2h','v2g','v2g_pub','reb_mode','aeve','aday','pbi','eres','eta','fleet_mode','sh160','sh250','sh400','sh630','assign','cos','limit','dual630','volt_on','vtap','flen','cv','z','kc','kpv','pev','cons','pv','ev','pub_ev','pubev','kv_bus','kvbus','kv_prof','hp_type','cold_snap','pvr','evs','fpv','exSus','maxhps']){
   $(id).oninput=()=>{showVals();go()};
 }
-for(const id of ['ev_year','ev_scen','hp_sync']){
+for(const id of ['ev_year','scen_hp','hp_sync']){
   $(id).oninput=()=>{syncHpToScenario();showVals();go()};
 }
+$('ev_scen').oninput=()=>{syncCustomScensToMaster();syncHpToScenario();showVals();go()};
+$('scen_custom').oninput=()=>{if(!$('scen_custom').checked)syncCustomScensToMaster();syncHpToScenario();showVals();go()};
 $('hp_pct').oninput=()=>{if($('hp_sync').checked)$('hp_sync').checked=false;showVals();go()};
 for(const [d,f,fn,multi] of [['d_m','f_m',loadMaster],['d_n','f_n',loadNedu],['d_s','f_s',loadShape,true]]){
   const give=fl=>fl[0]&&(multi?fn(fl):fn(fl[0]));$(f).onchange=e=>give(e.target.files);

@@ -12,6 +12,8 @@ elaadnl:
   - 2030
   - 2035
   - 2040
+  - 2045
+  - 2050
   scenarios:
   - laag
   - midden
@@ -95,3 +97,172 @@ master:
     suspect_min_hh_per_station: 10.0
     exclude_rendo_full: true
     suspect_rendo_partial: true
+outlooks:
+  years:
+  - 2025
+  - 2026
+  - 2030
+  - 2035
+  - 2040
+  - 2045
+  - 2050
+  pbl_startanalyse:
+    index_url: https://dataportaal.pbl.nl/Startanalyse_aardgasvrije_buurten/2026/Gemeentedata_op_buurtniveau
+    raw_dir: data/raw/pbl_startanalyse_2026
+    lt_booster_hp_weight: 0.38
+  cbs_tables:
+    regional_pop_forecast: 85173NED
+    national_hh_forecast: 86030NED
+    municipal_solar_pv: 85005NED
+    national_heat_pumps: 85523NED
+    dwelling_type_energy: 81528NED
+    services_sector_energy: 82117NED
+  municipal_mergers_2021_to_2024:
+    GM1980:
+    - GM0398
+    - GM0416
+    GM1982:
+    - GM0756
+    - GM0766
+    - GM0784
+    - GM0815
+    - GM0845
+    GM1991:
+    - GM0856
+    - GM1685
+    GM1992:
+    - GM0501
+    - GM0530
+    - GM0614
+  trajectories:
+    pv_residential_gwp:
+      2024: 11.70
+      2025: 12.16
+      2026: 12.31
+      2030: 15.50
+      2035: 19.50
+      2040: 23.00
+      2045: 26.00
+      2050: 28.50
+    pv_residential_gwp_low:
+      2024: 11.70
+      2025: 12.16
+      2026: 12.31
+      2030: 13.50
+      2035: 15.50
+      2040: 17.50
+      2045: 19.50
+      2050: 21.00
+    pv_residential_gwp_high:
+      2024: 11.70
+      2025: 12.16
+      2026: 12.31
+      2030: 18.00
+      2035: 23.50
+      2040: 28.50
+      2045: 32.50
+      2050: 36.00
+    pv_avg_kwp_per_inst:
+      2024: 4.00
+      2025: 3.99
+      2026: 3.98
+      2030: 4.15
+      2035: 4.35
+      2040: 4.55
+      2045: 4.75
+      2050: 4.90
+    pv_avg_kwp_per_inst_low:
+      2024: 4.00
+      2025: 3.99
+      2026: 3.98
+      2030: 4.05
+      2035: 4.15
+      2040: 4.30
+      2045: 4.40
+      2050: 4.50
+    pv_avg_kwp_per_inst_high:
+      2024: 4.00
+      2025: 3.99
+      2026: 3.98
+      2030: 4.25
+      2035: 4.55
+      2040: 4.80
+      2045: 5.05
+      2050: 5.30
+    pv_roof_cap_single_family: 0.85
+    pv_roof_cap_multi_family: 0.30
+    pv_roof_cap_single_family_high: 0.90
+    pv_roof_cap_multi_family_high: 0.38
+    hp_progress_of_2050_target:
+      2025: 0.03
+      2026: 0.06
+      2030: 0.24
+      2035: 0.50
+      2040: 0.74
+      2045: 0.89
+      2050: 0.98
+    hp_progress_of_2050_target_low:
+      2025: 0.02
+      2026: 0.04
+      2030: 0.15
+      2035: 0.32
+      2040: 0.52
+      2045: 0.68
+      2050: 0.82
+    hp_progress_of_2050_target_high:
+      2025: 0.04
+      2026: 0.08
+      2030: 0.34
+      2035: 0.68
+      2040: 0.88
+      2045: 0.96
+      2050: 1.00
+    hp_all_electric_base_share:
+      2025: 0.46
+      2026: 0.48
+      2030: 0.54
+      2035: 0.64
+      2040: 0.78
+      2045: 0.88
+      2050: 0.95
+    hp_all_electric_base_share_low:
+      2025: 0.42
+      2026: 0.43
+      2030: 0.45
+      2035: 0.48
+      2040: 0.52
+      2045: 0.56
+      2050: 0.60
+    hp_all_electric_base_share_high:
+      2025: 0.50
+      2026: 0.54
+      2030: 0.66
+      2035: 0.80
+      2040: 0.90
+      2045: 0.95
+      2050: 0.98
+    base_elec_mult_multi_family:
+      2025: 0.995
+      2026: 0.990
+      2030: 0.985
+      2035: 1.000
+      2040: 1.015
+      2045: 1.030
+      2050: 1.040
+    base_elec_mult_single_family:
+      2025: 1.005
+      2026: 1.010
+      2030: 1.025
+      2035: 1.050
+      2040: 1.075
+      2045: 1.090
+      2050: 1.105
+    kv_services_elec_mult:
+      2025: 1.005
+      2026: 1.012
+      2030: 1.045
+      2035: 1.090
+      2040: 1.135
+      2045: 1.170
+      2050: 1.200
+    kv_hh_elasticity: 0.50
