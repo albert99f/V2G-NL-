@@ -22,7 +22,7 @@ The **NL LV Grid & V2G/V2H Flexibility Model (`v4`)** is a national, bottom-up e
 
 ## 2. How the Model Was Built — Data Pipeline & Sources
 
-All inputs are compiled reproducibly via **Snakemake** (`workflow/Snakefile` + `config/config.yaml`), producing `data/processed/district_master_2024.parquet` + `district_master.xlsx` (**3,393 districts × 171 columns**, omitting `_2024` from the Excel name because it combines 2024 boundaries with 2026 grid/KV data and 2025–2040 EV scenarios) and publishing web assets via `snakemake all publish_app_data --cores 4`.
+All inputs are compiled reproducibly via **Snakemake** (`workflow/Snakefile` + `config/config.yaml`), producing `data/processed/district_master_2024.parquet` + `district_master.xlsx` (**3,393 districts × 333 columns**, omitting `_2024` from the Excel name because it combines 2024 boundaries with 2026 grid/KV data and 2025–2050 EV and CBS/PBL district outlooks) and publishing web assets via `snakemake all publish_app_data --cores 4`.
 
 ### 2.1 Integrated Open Datasets & Substation Filtering (`Enexis` vs. `IBIS`/`BBG`)
 
@@ -36,7 +36,9 @@ Open DSO datasets contain two different `10 kV → 400 V` stations: **public nei
 | **IBIS 2024 & BBG 2017** | `IBIS-2024.zip` & PDOK OGC `bbg2017` (`Glastuinbouw`) | **3,912 estates** (`1,078.1 km2`) + **2,380 greenhouses** (`157.7 km2`) | Excludes `8,133` non-Enexis private MV stations (`7,374` IBIS + `759` additional GH) |
 | **5-DSO KV 2026 & PC6** | 5-DSO 2026 KV CSVs + CBS PC6 lookup (`2024`) & geo (`2025`) | **33.161 TWh** gross (`9.04M` conn.); **15,493 non-Enexis PC6s** (`14,659` IBIS + `838` GH) excluded (`1.381 TWh`) → **31.780 TWh** public KV | Aligns KV energy numerator with IBIS + greenhouse station denominator |
 | **Capaciteitskaart v2** | Netbeheer NL ArcGIS (`Capaciteitskaart_v2`) | **1,086 feeders** joined to **3,393 / 3,393** districts (median share `92.5%`) | Validation benchmark & map overlay only (does **not** alter LV calculations) |
-| **ElaadNL & NEDU 2027** | `outlook_mobiliteit...2026-10-16.csv` (`car_bev`) & NEDU 2027 CSV | **5 yrs** (`2025–2040`) × **3 scen.** (`laag/midden/hoog`); **35,040 steps** (`E1A/B/C`, `E2A/B` normalized to `1.0`) | Home/public EV demand & CPs; 15-min residential, PV, and KV shapes |
+| **ElaadNL & NEDU 2027** | `outlook_mobiliteit...2026-10-16.csv` (`car_bev`) & NEDU 2027 CSV | **7 yrs** (`2025–2050`) × **3 scen.** (`laag/midden/hoog`); **35,040 steps** (`E1A/B/C`, `E2A/B` normalized to `1.0`) | Home/public EV demand & CPs; 15-min residential, PV, and KV shapes |
+| **PBL Startanalyse 2026 (`ASA26`)** | `dataportaal.pbl.nl` (`341` municipal ZIPs, *Vesta MAIS*) | **3,346 districts** (`7.88M` dwellings); `Laagste_Nationale_Kosten` (`LNK`: `2.61M` eWP, `3.18M` hWP, `0.52M` LT, `2.07M` MT) & `LN_0BCM` (`5.45M` eWP, `0.00M` hWP, `0.68M` LT, `2.26M` MT) | District 2050 heating conversion target & All-Electric/Hybrid mix across `laag/midden/hoog` |
+| **CBS Outlooks (`85173NED`, `86030NED`, `85005NED`, `85523NED`, `81528NED`, `82117NED`)** | CBS Open Data OData (`2024–2050`, incl. 4 municipal mergers) | **342/342** municipalities matched; `85173NED` pop `MW00000` + 67% intervals (`MOG0067`/`MBG0067`), `86030NED` `pph`, `85005NED` `2024–2026` municipal PV, national HP/dwelling/services anchors | District `hh_low/mid/high`, dwelling-weighted base electricity, roof-capped PV (`21.0–36.0 GWp`), and services KV growth |
 
 ### 2.2 Non-Residential Small-Business KV Residual (`kv_nonres_kwh`) & District QA
 
@@ -46,6 +48,15 @@ $$\text{kv\_nonres\_kwh} = \max\Big(0,\; \text{dso\_kv\_public\_scope\_kwh} - \t
 
 Nationally (`1 TWh = 10⁹ kWh`), public-scope `KV` (`31.780 TWh`) decomposes into CBS residential (`20.915 TWh`, 65.8%), ElaadNL `2026 midden` public EV (`1.171 TWh`, 3.7%), and small-business load (**9.768 TWh**, 30.7%; minor negative boundary/year residuals in 50 of 3,386 districts clamp cleanly to `0`). Districts are classified into **`OK`** (`3,091` districts, **96.5% hh = 8,083,665 hh**, `88,370` stations, `10 <= hh/st <= 400`), **`SUSPECT`** (`220` districts, `3.3% hh`, `<10` or `>400 hh/st` or partial Rendo gap—excluded by default), and **`EXCLUDE`** (`82` districts, `0.2% hh`, water/minimal hh/`0` public stations/full Rendo gap). *Capaciteitskaart v2* (`cap_afname_code`, `cap_opwek_code` 0–3) is included purely for validation and comparison—illustrating where upstream regional HV/MV congestion differs from local LV street bottlenecks.
 
+### 2.3 2025–2050 District Outlooks & Scenario Bands (`laag / midden / hoog`)
+
+To extend simulations through **2050** without applying uniform national growth to rural and urban streets alike, `build_district_outlooks.py` constructs district-specific trajectories across `2025–2050`:
+
+- **Households (`hh_low_{yr}` / `hh_{yr}` / `hh_high_{yr}`):** Scales each district's 2024 households by its municipality's `85173NED` population ratio (`MW00000` central, `MOG0067`/`MBG0067` 67% bounds) and national `86030NED` persons-per-household ratio (`8.37M` in 2024 → `8.84M / 9.53M / 10.28M` in 2050, `-7.2% / +7.8%`), capturing faster urbanization (`+19.2%` urban vs. `+4.9%` rural by 2050).
+- **Rooftop Solar PV (`pv_pct_{yr}`, `pv_feed_in_kwh_{yr}` + `_low`/`_high`):** Anchored to municipal CBS `85005NED` growth in `2025–2026`. For `2030–2050`, a 45-step roof-capped bisection solver allocates PV across each district's remaining roof headroom (`85%` single-family / `30%` multi-family ceilings for `laag`/`midden`; `90% / 38%` for `hoog`) to hit II3050-aligned national targets (`2050`: `21.0 / 28.5 / 36.0 GWp`; `52.8% / 61.0% / 66.1%` of homes; `4.5 / 4.9 / 5.3 kWp/inst`).
+- **Heat Pumps & Heating Mix (`hp_gas_conv_pct_{yr}`, `hp_ae_share_{yr}` + `_low`/`_high`):** Combines S-curve rollout speed (`2035`: `32% / 50% / 68%`, `2050`: `82% / 98% / 100%` of target) with PBL Startanalyse 2026 district shares—`laag` retains Hybrid-heavy `LNK` (`2050`: `60.5%` gas conv, `55.0%` AE), `midden` transitions gradually (`72.3%` conv, `74.6%` AE), and `hoog` uses PBL's `LN_0BCM` zero-green-gas scenario (`73.7%` conv, `99.0%` AE).
+- **Single-Scenario Central Trends & Static Layers:** Dwelling-type weighted base household electricity (`base_cons_mult_{yr}`, `1.070` urban vs. `1.096` rural in 2050) and small-business KV (`kv_nonres_kwh_{yr}`, `9.77 → 12.44 TWh`) keep a single central trajectory; MV/LV substations (`2026`), NEDU `2027` 15-min profiles, IBIS `2024`, and BBG `2017` remain static reference snapshots.
+
 ---
 
 ## 3. Mathematical & Physical Engine
@@ -54,9 +65,9 @@ For a district with $N$ households and $S$ public substations ($n_0 = N / S$), 1
 
 ### 3.1 Per-Household Mean Load $\mu_0(t)$
 
-CBS 2024 residential delivery ($C_{\text{CBS}}$) already includes early 2024 home EV charging. To prevent double-counting when adding future ElaadNL EV growth, the model first de-embeds `2025_midden` home EV energy (capped at 50% of $C_{\text{CBS}}$) before scaling by $m_{\text{cons}}$, and splits $C$ between non-PV ($C_{\text{np}}$) and PV homes ($C_{\text{pv}} = r_{\text{pv}}\,C_{\text{np}}$):
+CBS 2024 residential delivery ($C_{\text{CBS}}$) already includes early 2024 home EV charging. To prevent double-counting when adding future ElaadNL EV growth, the model first de-embeds `2025_midden` home EV energy using baseline households $N_0$ (capped at 50% of $C_{\text{CBS}}$) before scaling by scenario consumption `cons` and outlook `base_cons_mult_{yr}` (when outlooks are active, while future EV/KV energy divides by projected $N_{\text{yr}}$), and splits $C$ between non-PV ($C_{\text{np}}$) and PV homes ($C_{\text{pv}} = r_{\text{pv}}\,C_{\text{np}}$):
 
-$$C = \max\!\left(0,\; C_{\text{CBS}} - \min\!\left(0.5\,C_{\text{CBS}},\; \frac{1000\,E_{\text{thuis},2025,\text{midden}}}{N}\right)\right) \cdot m_{\text{cons}}$$
+$$C = \max\!\left(0,\; C_{\text{CBS}} - \min\!\left(0.5\,C_{\text{CBS}},\; \frac{1000\,E_{\text{thuis},2025,\text{midden}}}{N_0}\right)\right) \cdot m_{\text{base},\text{yr}} \cdot m_{\text{cons}}$$
 
 $$\mu_{\text{home}}(t) = m_c(t) + m_{\text{hp}}(t) + m_{\text{ev}}(t) - m_{\text{pv}}(t), \qquad \mu_0(t) = \mu_{\text{home}}(t) + m_{\text{ev,pub}}(t) + m_{\text{kv}}(t)$$
 
@@ -64,7 +75,7 @@ Tracking own-meter load $\mu_{\text{home}}$ separately from total transformer lo
 
 ### 3.2 Heat Pump & Cold-Snap Winter Stress (`hpSeries`)
 
-To avoid adding heat pumps onto already gas-free homes or sizing apartments like villas, adoption $f_{\text{hp}}$ (`Sync HP` links automatically to `HP_PRESET`: `3% → 22% → 45% → 70%` across `2026–2040 midden`) multiplies only the CBS share still on gas boilers (`dwellings_natural_gas_pct`, excluding existing electric heating `dwellings_mainly_electric_heating` already embedded in CBS electricity and district heating), and scales thermal draw by relative gas consumption `clamp(avg_natural_gas_m3 / 1050, 0.3, 2.5)`. *(Note: CBS averages `avg_natural_gas_m3` over all dwellings including `0 m³` gas-free homes, slightly pulling intensity down in mixed districts.)* A seasonal cosine + diurnal curve + 5-day January cold snap (days 13–17) yields reference `1,050 m³/yr` all-electric peaks of **1.36 kW** (`avg`, 0°C, ×1.60), **2.39 kW** (`mod`, −5°C, ×2.82), and **3.39 kW** (`extreme`, −10°C, ×4.00); **Hybrid** units hand frost heating back to gas below ~0°C (capped at **1.70 kW**); **50/50 Mix** averages both (`2.55 kW` at −10°C).
+To avoid adding heat pumps onto already gas-free homes or sizing apartments like villas, adoption $f_{\text{hp}}$ (`Sync HP` reads district PBL `hp_gas_conv_pct_{yr}` when outlooks are active, or national `HP_PRESET` when OFF) multiplies only the CBS share still on gas boilers (`dwellings_natural_gas_pct`, excluding existing electric heating `dwellings_mainly_electric_heating` already embedded in CBS electricity and district heating), and scales thermal draw by relative gas consumption `clamp(avg_natural_gas_m3 / 1050, 0.3, 2.5)`. *(Note: CBS averages `avg_natural_gas_m3` over all dwellings including `0 m³` gas-free homes, slightly pulling intensity down in mixed districts.)* A seasonal cosine + diurnal curve + 5-day January cold snap (days 13–17) yields reference `1,050 m³/yr` all-electric peaks of **1.36 kW** (`avg`, 0°C, ×1.60), **2.39 kW** (`mod`, −5°C, ×2.82), and **3.39 kW** (`extreme`, −10°C, ×4.00); **Hybrid** units hand frost heating back to gas below ~0°C (capped at **1.70 kW**). The default **`PBL/CBS district outlook mix`** linearly blends All-Electric and Hybrid using each district's projected `hp_ae_share_{yr}`, alongside manual `All-electric`, `Hybrid`, and `50/50 Mix` overrides.
 
 ### 3.3 Coincidence, Diversity & Spread (`kc`, `kpv`, `z`, `Station CV`)
 
@@ -90,7 +101,9 @@ During evening peak (`17:00–22:00`) and midday PV surplus (`10:00–16:00`), p
 | Section | Setting | Default (Range) | Physical & Model Effect |
 |---|---|---|---|
 | **1. Inputs & 2. Scope** | Data files / NEDU / Map field | Auto (`district_master.xlsx`, `E1A`, 2027 CSV) | Master workbook, NEDU `E1A/E1B/E1C` (unit sum), GeoJSON polygons. |
-| | ElaadNL year / scen / DSO | `2026` / `midden` / `ALL` | Selects `2025–2040` EV & CP columns, growth scenario, DSO filter. |
+| | Outlook year / Master scen / DSO | `2026` / `midden` / `ALL` | Selects `2025–2050` year, master `laag/midden/hoog` bundle, and DSO filter. |
+| | Customise scenarios per metric | Unchecked (`5` sub-selects) | Independently sets `laag/midden/hoog` for Home EVs, Public EVs, Solar PV, Heat Pumps, and Households (base elec. & KV stay central). |
+| | Apply `2025–2050` district outlooks | **Checked** | Uses CBS/PBL HH, base elec., PV, HP, & KV projections (uncheck for 2024 static baseline). |
 | | Exclude SUSPECT / Max `hh/st` | **Checked** / Empty | Omits `220` `SUSPECT` districts (`<10` or `>400 hh/st`, partial Rendo). |
 | **3. V2H & V2G** | V2H / V2G / Public AC V2G | `0% / 0% / 0%` (`0–100%`) | Own-home V2H, neighbor V2G (`7.4 kW`), and public street V2G (`11 kW`). |
 | | Evening / Midday plug-in | `65% / 35%` (`0–100%`) | Coincidence factors for `17–22h` discharge and `10–16h` PV soaking. |
@@ -103,27 +116,31 @@ During evening peak (`17:00–22:00`) and midday PV surplus (`10:00–16:00`), p
 | **5. Demand, PV, EV** | House / PV / Home EV mults | `1.00 / 1.00 / 1.00` | Multipliers on residential demand, PV feed-in, and home EV + CPs. |
 | | Public AC EV & Small-bus KV | **Checked** `1.00×` / `E2A` | Toggles/scales public EV and `kv_nonres_kwh` (`E2A` vs. `E2B`). |
 | | PV ratio / EV shape / Fallback | `1.00` / `evening` / `2700 kWh` | `C_pv/C_np` ratio, uncontrolled EV shape, fallback kWh for missing PV%. |
-| **6. Heat Pumps** | Sync HP / `% of gas homes` | **Checked** / `3%` | Links adoption to year/scenario; applies to gas-boiler dwellings only. |
-| | HP tech / Cold-snap severity | `50/50 Mix` / `−5°C (Cold wk)` | `All-electric`, `Hybrid` (max `1.70 kW`), or blend; `0 / −5 / −10°C`. |
+| **6. Heat Pumps** | Sync HP / `% of gas homes` | **Checked** / `3%` | Reads PBL `hp_gas_conv_pct` when outlooks are ON (or `HP_PRESET` when OFF); gas homes only. |
+| | HP tech / Cold-snap severity | `PBL/CBS outlook mix` / `−5°C (Cold wk)` | `PBL/CBS outlook mix`, `All-electric`, `Hybrid` (max `1.70 kW`), or `50/50 Mix`; `0 / −5 / −10°C`. |
 | **7. Diversity** | Station CV / `z` / `kc` / `kpv` / `Pev` | `0.30 / 2.0σ / 1.00 / 0.30 / 7.4 kW` | Station spread, peak σ margin, load & PV CVs, home EV charger power. |
 
 ---
 
 ## 5. Reference Verification Results & DSO Validation
 
-These benchmarks across **3,091 `OK` districts** (**8,083,665 households**, **88,370 public stations**, `Archetype NL fleet`, `80%` limit, `207–253 V` check ON) verify how the model behaves from `2026` to `2035`:
+These benchmarks across **3,091 `OK` districts** (`88,370` public stations, `Archetype NL fleet`, `80%` limit, `207–253 V` check ON) verify both the legacy `2026–2035` baseline (`outlooks OFF`, `8,083,665 hh`) and the full **`2050` district outlook envelope (`outlooks ON`)**:
 
 | Scenario | Thermal >80% | Critical >100% | Voltage >253V / <207V | Excess Import | Relieved (Therm / Volt) |
 |---|---:|---:|---:|---:|---:|
-| **2026 `midden` DEFAULT (3% HP, `−5°C`)** | 180 (0.2%) | 18 (0.0%) | 326 (0.4%) `[120 / 286]` | 4.4 MW | 0 / 0 |
-| **2026 `midden` `2× PV`** | 387 (0.4%) | 47 (0.1%) | **4,136 (4.7%)** `[4,110 / 285]` | 4.4 MW | 0 / 0 |
+| **2026 `midden` DEFAULT (`outlooks OFF`, 3% HP, `−5°C`)** | 180 (0.2%) | 18 (0.0%) | 326 (0.4%) `[120 / 286]` | 4.4 MW | 0 / 0 |
+| **2026 `midden` `2× PV` (`outlooks OFF`)** | 387 (0.4%) | 47 (0.1%) | **4,136 (4.7%)** `[4,110 / 285]` | 4.4 MW | 0 / 0 |
 | `2026 2× PV` + **V2H 20% + Home 30% + Pub 50%** | 207 (0.2%) | 30 (0.0%) | **3,324 (3.8%)** `[3,307 / 103]` | 1.7 MW | **181 / 812** |
-| **2035 `midden` (45% HP `mix_50`, `−5°C`)** | 11,987 (13.6%) | 3,882 (4.4%) | 6,462 (7.3%) `[74 / 6,462]` | 741.7 MW | 0 / 0 |
-| **2035 `midden` (45% HP `mix_50`, `−10°C`)** | 15,647 (17.7%) | 5,614 (6.4%) | 7,891 (8.9%) `[74 / 7,891]` | 1,075.7 MW | 0 / 0 |
+| **2035 `midden` (`outlooks OFF`, 45% HP `mix_50`, `−5°C`)** | 11,987 (13.6%) | 3,882 (4.4%) | 6,462 (7.3%) `[74 / 6,462]` | 741.7 MW | 0 / 0 |
+| **2035 `midden` (`outlooks OFF`, 45% HP `mix_50`, `−10°C`)** | 15,647 (17.7%) | 5,614 (6.4%) | 7,891 (8.9%) `[74 / 7,891]` | 1,075.7 MW | 0 / 0 |
 | `2035 −10°C` + **V2H20+V2G30+Pub50 (`00–06h`)** | **7,110 (8.0%)** | **1,898 (2.1%)** | **4,006 (4.5%)** `[6 / 4,006]` | **399.1 MW** | **8,537 / 3,886** |
 | `2035 −10°C` + **V2H20+V2G30+Pub50 (`00–02h cliff`)** | 8,160 (9.2%) | 2,389 (2.7%) | 4,751 (5.4%) `[6 / 4,751]` | 489.9 MW | 7,487 / 3,140 |
+| **2050 `laag` (`outlooks ON`, HH 8.51M, PV 21 GWp, LNK Hyb, `−5°C`)** | 36,257 (41.0%) | 18,691 (21.1%) | `[403 / 16,205]` | 3,741 MW | 0 / 0 |
+| **2050 `midden` (`outlooks ON`, HH 9.17M, PV 28.5 GWp, PBL mix, `−5°C`)** | 47,979 (54.3%) | 28,939 (32.7%) | `[1,939 / 21,269]` | 6,253 MW | 0 / 0 |
+| **2050 `hoog` (`outlooks ON`, HH 9.88M, PV 36 GWp, PBL 0-BCM, `−5°C`)** | 55,247 (62.5%) | 36,257 (41.0%) | `[5,497 / 24,896]` | 8,282 MW | 0 / 0 |
+| `2050 midden` + **V2H20+V2G40+Pub50 (`00–06h`)** | **32,012 (36.2%)** | **16,008 (18.1%)** | `[312 / 14,359]` | **3,246 MW** | **15,967 / −84% >253V** |
 
-- **Key Takeaways:** (1) Doubling `2026` PV causes almost no transformer overheating (`0.4%`), yet triggers **`4,110` rural `>253 V` cable violations**—and midday V2G/V2H rescues **`812`** stations. (2) Under a `-10°C` `2035` evening, V2H + Home + Street V2G cuts thermal overloads by **55% (`15,647 → 7,110`)** and halves `<207 V` sags (`7,891 → 4,006`), whereas compressing recharge into a `00–02h` tariff cliff adds back **`+1,050`** overloads. (3) **Capaciteitskaart v2 (`3,091 / 3,091` `OK` districts):** `2026` peak voltage rises monotonically across official feed-in congestion codes `0–3` ($\rho = 0.266$ on `cap_opwek_code`, $\rho = 0.298$ on `wachtrij_invoeding_mw`), while low import $\rho = 0.043$ reflects the split between HV/MV substation queues and local LV bottlenecks. (4) Enabling `dual630` across the 46 dense urban `SUSPECT` districts (`>350 hh/st`) drops `2035 −5°C` overloads from **79.9% (`360`)** to **11.5% (`52`)**.
+- **Key Takeaways:** (1) Doubling `2026` PV causes almost no transformer overheating (`0.4%`), yet triggers **`4,110` rural `>253 V` cable violations**—and midday V2G/V2H rescues **`812`** stations. (2) Under a `-10°C` `2035` evening, V2H + Home + Street V2G cuts thermal overloads by **55% (`15,647 → 7,110`)** and halves `<207 V` sags (`7,891 → 4,006`), whereas compressing recharge into a `00–02h` tariff cliff adds back **`+1,050`** overloads. (3) **Capaciteitskaart v2 (`3,091 / 3,091` `OK` districts):** `2026` peak voltage rises monotonically across official feed-in congestion codes `0–3` ($\rho = 0.266$ on `cap_opwek_code`, $\rho = 0.298$ on `wachtrij_invoeding_mw`), while low import $\rho = 0.043$ reflects the split between HV/MV substation queues and local LV bottlenecks. (4) Enabling `dual630` across the 46 dense urban `SUSPECT` districts (`>350 hh/st`) drops `2035 −5°C` overloads from **79.9% (`360`)** to **11.5% (`52`)**. (5) Under the **2050 outlooks (`−5°C`)**, thermal overloads span **41.0% (`36,257`, `laag`)** to **62.5% (`55,247`, `hoog`)**, and Dominant V2G cuts `2050 midden` thermal overloads by **33%** (`47,979 → 32,012`) and `>253 V` trips by **84%** (`1,939 → 312`).
 
 ---
 
