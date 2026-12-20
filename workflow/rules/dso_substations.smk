@@ -112,6 +112,7 @@ rule spatial_join_substations:
         pdok=f"data/processed/pdok_wijken_{CBS_YEAR}.gpkg",
         cbs=f"data/processed/cbs_kwb_districts_{CBS_YEAR}.parquet",
         elaad="data/processed/elaadnl_districts.parquet",
+        pc6_geo=f"data/raw/cbs_pc6_geo_{config['kv']['cbs_pc6_geo_year']}.zip",
     output:
         substations_gpkg="data/processed/dso_substations_nl.gpkg",
         district_counts=f"data/processed/district_substation_counts_{CBS_YEAR}.parquet",

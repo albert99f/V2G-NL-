@@ -1,8 +1,12 @@
 import json
 from pathlib import Path
+import tempfile
+import zipfile
 import duckdb
 import geopandas as gpd
+import numpy as np
 import pandas as pd
+import pyogrio
 
 dso_gpkgs = list(snakemake.input.dso_gpkgs)
 dso_metas = list(snakemake.input.dso_metas)
@@ -13,6 +17,7 @@ greenhouse_meta_path = snakemake.input.greenhouses_meta
 pdok_path = snakemake.input.pdok
 cbs_path = snakemake.input.cbs
 elaad_path = snakemake.input.elaad
+pc6_geo_zip = Path(snakemake.input.pc6_geo).resolve()
 nearest_max_m = float(snakemake.params.nearest_fallback_max_m)
 cbs_year = snakemake.params.cbs_year
 
@@ -196,6 +201,90 @@ dist.loc[nz_raw, "households_per_substation_raw"] = (
 for col in ["households_per_substation", "dwellings_per_substation", "households_per_substation_raw"]:
     dist[col] = pd.to_numeric(dist[col], errors="coerce")
 
+# 5b. Option 3 PC6 proximity audit + Option 2 75m-smoothed empirical Station CV
+with tempfile.TemporaryDirectory() as tmpdir:
+    with zipfile.ZipFile(pc6_geo_zip, "r") as zf:
+        zf.extractall(tmpdir)
+    gpkg_hits = list(Path(tmpdir).rglob("*.gpkg"))
+    if not gpkg_hits:
+        raise FileNotFoundError(f"No .gpkg found inside {pc6_geo_zip}")
+    pc6_gpkg = gpkg_hits[0]
+    layers = [row[0] for row in pyogrio.list_layers(pc6_gpkg)]
+    pc6_layer = next((lyr for lyr in layers if "pc6" in lyr.lower() or "postcode" in lyr.lower()), layers[0])
+    pc6_all = gpd.read_file(
+        pc6_gpkg,
+        layer=pc6_layer,
+        columns=["postcode6", "aantal_part_huishoudens", "geometry"],
+    )
+if str(pc6_all.crs).upper() != "EPSG:28992":
+    pc6_all = pc6_all.to_crs("EPSG:28992")
+pc6_all["hh"] = (
+    pd.to_numeric(pc6_all["aantal_part_huishoudens"], errors="coerce")
+    .replace(-99997, np.nan)
+    .fillna(0.0)
+    .clip(lower=0.0)
+)
+pc6_res = pc6_all[pc6_all["hh"] > 0].copy()
+
+pub_st = stations[stations["is_public_lv_est"]].copy().reset_index(drop=True)
+# Voronoi residential PC6 centroid -> nearest public-est substation
+pc6_cent = pc6_res[["hh", "geometry"]].copy()
+pc6_cent["geometry"] = pc6_cent.geometry.centroid
+jn_c = gpd.sjoin_nearest(pc6_cent, pub_st[["geometry"]], how="left", distance_col="c_dist")
+jn_c = jn_c.groupby(level=0).first()
+pub_st["hh_vor"] = pub_st.index.map(jn_c.groupby("index_right")["hh"].sum()).fillna(0.0)
+
+# Option 3 proximity audit (distance to nearest populated PC6 polygon & ANY PC6 polygon)
+jn_p = gpd.sjoin_nearest(pub_st[["geometry"]], pc6_res[["geometry"]], how="left", distance_col="dist_res_poly_m")
+pub_st["dist_res_poly_m"] = jn_p.groupby(level=0)["dist_res_poly_m"].first()
+jn_any = gpd.sjoin_nearest(pub_st[["geometry"]], pc6_all[["geometry"]], how="left", distance_col="dist_any_poly_m")
+pub_st["dist_any_poly_m"] = jn_any.groupby(level=0)["dist_any_poly_m"].first()
+
+iso_cnt = (
+    pub_st[pub_st["district_code"].notna() & (pub_st["dist_res_poly_m"] > 300.0)]
+    .groupby("district_code")
+    .size()
+    .rename("n_substations_isolated_gt300m_res")
+)
+
+# Option 2 75m co-located twin smoothing within same district + damped empirical CV
+buf75 = pub_st[["district_code", "hh_vor", "geometry"]].copy()
+buf75["geometry"] = buf75.geometry.buffer(75.0)
+nb = gpd.sjoin(pub_st[["district_code", "geometry"]], buf75, how="inner", predicate="within")
+nb = nb[nb["district_code_left"] == nb["district_code_right"]]
+pub_st["hh_sm"] = nb.groupby(nb.index)["hh_vor"].mean()
+
+def _raw_pc6_cv(grp: pd.DataFrame) -> float:
+    x = grp["hh_sm"].to_numpy(dtype=float)
+    x = x[x > 0]
+    if len(x) < 3 or x.mean() <= 0:
+        return np.nan
+    return float(x.std(ddof=1) / x.mean())
+
+pc6_cv_series = (
+    pub_st[pub_st["district_code"].notna()]
+    .groupby("district_code")
+    .apply(_raw_pc6_cv, include_groups=False)
+    .rename("station_cv_pc6_raw")
+)
+
+dist = dist.merge(iso_cnt, on="district_code", how="left").merge(pc6_cv_series, on="district_code", how="left")
+dist["n_substations_isolated_gt300m_res"] = dist["n_substations_isolated_gt300m_res"].fillna(0).astype("int64")
+
+ref_mask = (
+    (dist["households_total"] >= 10)
+    & (~dist["has_rendo_coverage_gap"])
+    & (dist["households_per_substation"] >= 10)
+    & (dist["households_per_substation"] <= 400)
+)
+med_raw = float(dist.loc[ref_mask, "station_cv_pc6_raw"].median())
+dist["station_cv_emp"] = np.where(
+    dist["station_cv_pc6_raw"].notna(),
+    np.clip(0.30 + 0.35 * (dist["station_cv_pc6_raw"] - med_raw), 0.18, 0.45),
+    0.30,
+).round(3)
+dist["station_cv_pc6_raw"] = dist["station_cv_pc6_raw"].round(3)
+
 dist.to_parquet(out_parquet, index=False)
 
 # 6. Build comprehensive QA report
@@ -287,6 +376,35 @@ for dso_name, grp in valid_hh.groupby("dso_elaadnl"):
         f"  {dso_name:<22} districts={len(grp):>4} | raw={tot_st_raw:>6,} -> pub={tot_st_pub:>6,} | "
         f"overall_hh/st={tot_hh/tot_st_pub:>5.1f} | median={med:>5.1f} (IQR {q25:.1f}-{q75:.1f})"
     )
+
+lines.append("")
+lines.append("--- 5. PC6 PROXIMITY AUDIT (OPTION 3) & EMPIRICAL STATION CV (OPTION 2) ---")
+z_pub = pub_st[pub_st["hh_vor"] == 0]
+c_0m = int((z_pub["dist_res_poly_m"] == 0).sum())
+c_100 = int(((z_pub["dist_res_poly_m"] > 0) & (z_pub["dist_res_poly_m"] <= 100)).sum())
+c_300 = int(((z_pub["dist_res_poly_m"] > 100) & (z_pub["dist_res_poly_m"] <= 300)).sum())
+c_gt300 = int((z_pub["dist_res_poly_m"] > 300).sum())
+c_gt300_any = int((z_pub["dist_any_poly_m"] > 300).sum())
+lines.append(f"  Public-est stations: {len(pub_st):,} | 0-hh Voronoi: {len(z_pub):,} ({len(z_pub)/len(pub_st)*100:.1f}%)")
+lines.append(f"    Inside populated PC6 (0 m, twin/dense): {c_0m:>6,} ({c_0m/max(1,len(z_pub))*100:.1f}%)")
+lines.append(f"    1-100 m from populated PC6:             {c_100:>6,} ({c_100/max(1,len(z_pub))*100:.1f}%)")
+lines.append(f"    100-300 m from populated PC6:           {c_300:>6,} ({c_300/max(1,len(z_pub))*100:.1f}%)")
+lines.append(f"    >300 m from populated PC6:              {c_gt300:>6,} ({c_gt300/max(1,len(z_pub))*100:.1f}%) [>300m from ANY PC6: {c_gt300_any}]")
+lines.append("  Per-DSO proximity vs. Enexis native public benchmark (retained in public_est):")
+for dso_name, g in pub_st.groupby("dso"):
+    n_g = len(g)
+    gt100 = (g["dist_res_poly_m"] > 100).mean() * 100
+    gt300 = (g["dist_res_poly_m"] > 300).mean() * 100
+    gt300_n = int((g["dist_res_poly_m"] > 300).sum())
+    any300_n = int((g["dist_any_poly_m"] > 300).sum())
+    lines.append(
+        f"    {dso_name:<16} n={n_g:>6,} | >100m_res={gt100:4.1f}% | >300m_res={gt300:4.1f}% ({gt300_n:>4,}) | >300m_anyPC6={any300_n}"
+    )
+cv_q = dist.loc[ref_mask, "station_cv_emp"].quantile([0.05, 0.25, 0.50, 0.75, 0.95]).round(3).to_dict()
+lines.append(
+    f"  Empirical Station CV (OK ref n={int(ref_mask.sum())}, med_raw={med_raw:.3f}, "
+    f"valid raw={int(dist.loc[ref_mask, 'station_cv_pc6_raw'].notna().sum())}): {cv_q}"
+)
 
 Path(out_qa).write_text("\n".join(lines) + "\n", encoding="utf-8")
 print(f"[QA] Written -> {out_qa}")

@@ -536,7 +536,10 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11.
     <details class="sec">
       <summary>7. Diversity &amp; Dispersion</summary>
       <div class="sec-body">
-        <div class="ctrl">
+        <div class="row-ctrl">
+          <label><input type="checkbox" id="emp_cv" checked> Empirical PC6 station CV (0.18&ndash;0.45)</label>
+        </div>
+        <div class="ctrl" id="cv_ctrl">
           <div class="ctrl-head"><label>Station size spread (CV)</label><span class="val-badge" id="v_cv"></span></div>
           <input type="range" id="cv" min="0" max="100" value="30">
         </div>
@@ -709,7 +712,7 @@ async function parseXlsx(buf,prefer){
 }
 const numv=v=>{if(typeof v==='number')return v;if(v===''||v==null)return NaN;const x=parseFloat(String(v).replace(',','.'));return isNaN(x)?NaN:x};
 
-let EV_YEARS=[],EV_SCENS=[],DSO_LIST=[],HAS_OUTLOOKS=false;
+let EV_YEARS=[],EV_SCENS=[],DSO_LIST=[],HAS_OUTLOOKS=false,HAS_EMP_CV=false;
 function parseMaster(rows){
   let h=0;for(let i=0;i<10;i++)if((rows[i]||[]).includes('district_code')){h=i;break}
   const H=rows[h].map(v=>String(v??'').trim()),ix=n=>H.indexOf(n);
@@ -752,7 +755,8 @@ function parseMaster(rows){
   const sOrd={laag:1,midden:2,hoog:3};
   EV_SCENS=[...sSet].sort((a,b)=>(sOrd[a]||9)-(sOrd[b]||9));
   const iDso=ix('dso_elaadnl'),iReas=ix('reliability_reason'),iNote=ix('investigation_note'),iCp=ix('laadpunten_thuis'),iCpPub=ix('laadpunten_publiek'),iNev=ix('n_ev'),iEvPub=ix('elec_MWh_publiek'),iKvNr=ix('kv_nonres_kwh'),iKvTot=ix('dso_kv_total_kwh'),iKvCov=ix('kv_coverage'),iGasM3=ix('avg_natural_gas_m3'),iGasPct=ix('dwellings_natural_gas_pct'),iDhPct=ix('dwellings_district_heating_pct'),iElHeat=ix('dwellings_mainly_electric_heating'),iCapVg=ix('cap_voedingsgebied'),iCapAfn=ix('cap_afname_code'),iCapOpw=ix('cap_opwek_code'),iCapWqA=ix('cap_wachtrij_afname_mw'),iCapWqO=ix('cap_wachtrij_invoeding_mw');
-  const iPblSt=ix('pbl_strategy_2050'),iPblEwp=ix('pbl_ewp_share_2050'),iPblMt=ix('pbl_mt_share_2050'),iPblLt=ix('pbl_lt_share_2050'),iPblHwp=ix('pbl_hwp_share_2050'),iPvCap=ix('pv_roof_cap_pct');
+  const iPblSt=ix('pbl_strategy_2050'),iPblEwp=ix('pbl_ewp_share_2050'),iPblMt=ix('pbl_mt_share_2050'),iPblLt=ix('pbl_lt_share_2050'),iPblHwp=ix('pbl_hwp_share_2050'),iPvCap=ix('pv_roof_cap_pct'),iCvEmp=ix('station_cv_emp');
+  HAS_EMP_CV=iCvEmp>=0;
   const out=[];
   for(let i=h+1;i<rows.length;i++){
     const r=rows[i];if(!r||!r[ix('district_code')])continue;
@@ -813,6 +817,7 @@ function parseMaster(rows){
       pblEwp2050:iPblEwp>=0?numv(r[iPblEwp]):NaN,
       pblMt2050:iPblMt>=0?numv(r[iPblMt]):NaN,
       pblLt2050:iPblLt>=0?numv(r[iPblLt]):NaN,
+      cvEmp:iCvEmp>=0?numv(r[iCvEmp]):NaN,
       pblHwp2050:iPblHwp>=0?numv(r[iPblHwp]):NaN,
       pvRoofCap:iPvCap>=0?numv(r[iPvCap]):NaN,
       evMap,evPubMap,cpMap,cpPubMap,nevMap,
@@ -1272,18 +1277,20 @@ function modelDistrict(r,P,B,sh){
     AI,BI,AE,BE,a,b,d,e,ep,eb,S,sh,maxDayMeanKW:Math.max(0,hps*maxDayMeanMu0)
   };
   res.cls={};
+  const distCv=(P.useEmpCv&&!isNaN(r.cvEmp)&&r.cvEmp>=0)?r.cvEmp:P.cv;
+  res.cvUsed=distCv;
   const allowDual=!!(P.dual630 && r.urb<=2 && hps>350);
   let oI=0,oE=0,oA=0,exI=0,exE=0,oA100=0,boA=0,boI=0,boE=0,bexI=0,bexE=0,main=630,ms=-1;
   for(const kva of CLASSES){
     const share=sh[kva],effKva=(kva===630&&allowDual)?1260:kva,rate=effKva*P.cos,cap=rate*P.limit;
     if(share>ms){ms=share;main=kva}
     if(share<=1e-9){res.cls[kva]={cap,rate,share:0,n:0,nA:0,n100:0,nI:0,nE:0,excI:0,excE:0};continue}
-    const Ii=overN(AI,BI,z,hps,P.cv,cap), Ee=overN(AE,BE,z,hps,P.cv,cap);
-    const I1=overN(AI,BI,z,hps,P.cv,rate), E1=overN(AE,BE,z,hps,P.cv,rate);
+    const Ii=overN(AI,BI,z,hps,distCv,cap), Ee=overN(AE,BE,z,hps,distCv,cap);
+    const I1=overN(AI,BI,z,hps,distCv,rate), E1=overN(AE,BE,z,hps,distCv,rate);
     const w=S*share, nI=w*Ii.p, nE=w*Ee.p, nA=w*Math.max(Ii.p,Ee.p), n100=w*Math.max(I1.p,E1.p);
     oI+=nI;oE+=nE;oA+=nA;exI+=nI*Ii.exc;exE+=nE*Ee.exc;oA100+=n100;
     if(anyFlex||coordSd){
-      const bIi=overN(bAI,bBI,z,hps,P.cv,cap), bEe=overN(bAE,bBE,z,hps,P.cv,cap);
+      const bIi=overN(bAI,bBI,z,hps,distCv,cap), bEe=overN(bAE,bBE,z,hps,distCv,cap);
       const bnI=w*bIi.p, bnE=w*bEe.p;
       boI+=bnI;boE+=bnE;boA+=w*Math.max(bIi.p,bEe.p);bexI+=bnI*bIi.exc;bexE+=bnE*bEe.exc;
     } else {
@@ -1307,10 +1314,10 @@ function modelDistrict(r,P,B,sh){
   if(P.voltOn && vPerKw>1e-9){
     const maxExpKw=Math.max(0.1,(253-P.vTap)/vPerKw);
     const maxImpKw=Math.max(0.1,(P.vTap-207)/vPerKw);
-    const vO=overN(AE,BE,z,hps,P.cv,maxExpKw), vU=overN(AI,BI,z,hps,P.cv,maxImpKw);
+    const vO=overN(AE,BE,z,hps,distCv,maxExpKw), vU=overN(AI,BI,z,hps,distCv,maxImpKw);
     oV253=S*vO.p; oV207=S*vU.p; oVAny=S*Math.max(vO.p,vU.p);
     if(anyFlex||coordSd){
-      const bvO=overN(bAE,bBE,z,hps,P.cv,maxExpKw), bvU=overN(bAI,bBI,z,hps,P.cv,maxImpKw);
+      const bvO=overN(bAE,bBE,z,hps,distCv,maxExpKw), bvU=overN(bAI,bBI,z,hps,distCv,maxImpKw);
       bVAny=S*Math.max(bvO.p,bvU.p);
     } else {
       bVAny=oVAny;
@@ -1549,7 +1556,7 @@ function params(){
   return {
     fleetMode:$('fleet_mode').value,sh,assign:$('assign').value,cos:+$('cos').value/100,limit:+$('limit').value/100,
     dual630:$('dual630').checked,voltOn:$('volt_on').checked,vTap:+$('vtap').value||235,flen:(+$('flen').value||100)/100,
-    cv:+$('cv').value/100,z:+$('z').value/10,kc:+$('kc').value/100,kpv:+$('kpv').value/100,pev:+$('pev').value||7.4,
+    cv:+$('cv').value/100,useEmpCv:!!(HAS_EMP_CV&&$('emp_cv')&&$('emp_cv').checked),z:+$('z').value/10,kc:+$('kc').value/100,kpv:+$('kpv').value/100,pev:+$('pev').value||7.4,
     cons:+$('cons').value/100,pvMult:+$('pv').value/100,evMult:+$('ev').value/100,
     incPubEv:$('pub_ev').checked,evPubMult:+$('pubev').value/100,
     incKvBus:$('kv_bus').checked,kvBusMult:+$('kvbus').value/100,kvProf:$('kv_prof').value||'E2A',
@@ -1584,7 +1591,9 @@ function showVals(){
   $('v_flen').textContent='\u00d7'+P.flen.toFixed(2);
   $('vtap').disabled=!P.voltOn;$('flen').disabled=!P.voltOn;
   $('volt_wrap').style.opacity=P.voltOn?'1':'0.45';
-  $('v_cv').textContent=P.cv.toFixed(2);
+  $('v_cv').textContent=P.useEmpCv?'PC6 (0.18-0.45)':P.cv.toFixed(2);
+  $('cv').disabled=P.useEmpCv;
+  if($('cv_ctrl'))$('cv_ctrl').style.opacity=P.useEmpCv?'0.45':'1';
   $('v_z').textContent=P.z.toFixed(1)+'\u03c3';
   $('v_kc').textContent=P.kc.toFixed(2);
   $('v_kpv').textContent=P.kpv.toFixed(2);
@@ -1806,7 +1815,7 @@ function renderInfo(P){
     <li><b>EV demand:</b> ElaadNL district home charging (<code>elec_MWh_thuis_{year}_{scenario}</code>, currently <b>${P.evLabel}</b>) distributed across the selected daily charging shape${P.incPubEv?`, plus public AC EV charging (<code>elec_MWh_publiek_{year}_{scenario}</code> &times; ${P.evPubMult.toFixed(2)}) using a Dutch bimodal public AC profile (daytime + evening peak) added to mean load and 11 kW charger variance`:' (public AC EV charging currently toggled off)'}.</li>
     <li><b>Small-business KV load:</b> District non-residential Kleinverbruik residual (<code>kv_nonres_kwh</code> = public-scope 5-DSO KV gross delivery excluding non-Enexis PC6s inside IBIS 2024 estates, minus CBS residential and baseline public EV)${P.incKvBus?`, scaled &times; ${P.kvBusMult.toFixed(2)} across NEDU 2027 <b>${P.kvProf}</b> (normalised) and added to mean load and variance`:' (currently toggled off)'}.</li>
     <li><b>Heat pumps &amp; winter cold snap:</b> <b>${Math.round(P.hpPct*100)}%</b> of gas-heated dwellings (<code>dwellings_natural_gas_pct</code>) converted using technology <b>${P.hpType}</b>, scaled by district CBS gas use (<code>avg_natural_gas_m3</code> / 1,050 m3), with a 5-day Jan cold spell (<b>${P.coldSnap}</b>; hybrid capped at 1.7 kW; low CV=0.35 for weather coincidence).</li>
-    <li><b>Diversity, voltage &amp; fleet:</b> Station peak at quarter-hour <i>t</i> is <code>n&middot;&mu;(t) + z&middot;&radic;n&middot;&sigma;(t)</code>, evaluated across 41 lognormal quantiles of households-per-station (CV=${P.cv.toFixed(2)}) and assigned 160/250/400/630 kVA classes (${P.fleetMode==='archetype'?'archetype-calibrated NL fleet':'custom uniform weights'}${P.dual630?', 2&times;630 kVA for dense urban rooms':''}).${P.voltOn?` EN 50160 voltage proxy checks radial feeder drop/rise against 207&ndash;253 V from tap <b>${P.vTap} V</b> (length &times;<b>${P.flen.toFixed(2)}</b>).`:''}</li>
+    <li><b>Diversity, voltage &amp; fleet:</b> Station peak at quarter-hour <i>t</i> is <code>n&middot;&mu;(t) + z&middot;&radic;n&middot;&sigma;(t)</code>, evaluated across 41 lognormal quantiles of households-per-station (CV=${P.useEmpCv?'empirical PC6 0.18\u20130.45':P.cv.toFixed(2)}) and assigned 160/250/400/630 kVA classes (${P.fleetMode==='archetype'?'archetype-calibrated NL fleet':'custom uniform weights'}${P.dual630?', 2&times;630 kVA for dense urban rooms':''}).${P.voltOn?` EN 50160 voltage proxy checks radial feeder drop/rise against 207&ndash;253 V from tap <b>${P.vTap} V</b> (length &times;<b>${P.flen.toFixed(2)}</b>).`:''}</li>
   </ol>
   <h4>2. V1G, V2H/V2G Flexibility &amp; Local BESS</h4>
   <ul>
@@ -1840,7 +1849,7 @@ function select(code,scroll){
   const pblTag=r.pblStrat?` \u00b7 PBL: ${r.pblStrat}`:'';
   const solTid=SOL_MAP.get(r.code);
   $('selstats').innerHTML=[
-    {k:'Households / Stations',v:`${hhTxt} / ${fmt(m.S)} (${fmt(m.hps,1)} hh/st)${m.dualActive?' \u00b7 2\u00d7630':''}`},
+    {k:'Households / Stations',v:`${hhTxt} / ${fmt(m.S)} (${fmt(m.hps,1)} hh/st)${m.dualActive?' \u00b7 2\u00d7630':''} \u00b7 CV ${fmt(m.cvUsed,2)}${P.useEmpCv?' (PC6)':''}`},
     {k:'Solar PV, EV &amp; Heating',v:`PV ${fmt(m.p*100,1)}%${m.pvEst?' (est)':''}${!isNaN(r.pvRoofCap)?' (cap '+fmt(r.pvRoofCap,0)+'%)':''} \u00b7 ${fmt(m.cpHome)} home / ${fmt(m.cpPub)} pub CP \u00b7 HP ${fmt(m.fHp*100,1)}% (${fmt(m.aeShare*100,0)}% AE)${pblTag}`},
     {k:'Peak Import (avg st + z\u00b7\u03c3)',v:`${fmt(m.impKW)} kW (${fmt(m.uImp)}%)${impDelta}`},
     {k:'Peak Feed-in (avg st + z\u00b7\u03c3)',v:`${fmt(m.expKW)} kW (${fmt(m.uExp)}%)${expDelta}`},
@@ -2031,7 +2040,7 @@ $('csv').onclick=()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='lv_grid_flex_results_v4.csv';a.click();
 };
 $('btn_classify').onclick=classifySolutions;
-for(const id of ['use_outlooks','scen_ev_home','scen_ev_pub','scen_pv','scen_hh','dso_flt','v1g','v1g_pub','coord_sd','bess_kw','bess_kwh','v2h','v2g','v2g_pub','reb_mode','aeve','aday','pbi','eres','eta','fleet_mode','sh160','sh250','sh400','sh630','assign','cos','limit','dual630','volt_on','vtap','flen','cv','z','kc','kpv','pev','cons','pv','ev','pub_ev','pubev','kv_bus','kvbus','kv_prof','hp_type','cold_snap','pvr','evs','fpv','exSus','maxhps']){
+for(const id of ['use_outlooks','emp_cv','scen_ev_home','scen_ev_pub','scen_pv','scen_hh','dso_flt','v1g','v1g_pub','coord_sd','bess_kw','bess_kwh','v2h','v2g','v2g_pub','reb_mode','aeve','aday','pbi','eres','eta','fleet_mode','sh160','sh250','sh400','sh630','assign','cos','limit','dual630','volt_on','vtap','flen','cv','z','kc','kpv','pev','cons','pv','ev','pub_ev','pubev','kv_bus','kvbus','kv_prof','hp_type','cold_snap','pvr','evs','fpv','exSus','maxhps']){
   $(id).oninput=()=>{showVals();go()};
 }
 for(const id of ['ev_year','scen_hp','hp_sync']){
